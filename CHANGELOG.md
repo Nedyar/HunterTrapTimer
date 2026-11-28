@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- **Flare's light in the row of icons**: a Flare you cast shows an icon counting down its 30 seconds, its seconds in pale yellow. Its cooldown being 15 seconds, two can be lit at once, each with its icon. It shows even with the traps' effects turned off.
+- **Flare's sounds**: the Sounds page has a row for Flare, with a sound for the warning before its light runs out (as many seconds before as the traps') and one for when it does. Both are off by default.
+
 ## 0.3.1
 
 - **Every effect keeps its own icon**: a new trap no longer hides the effect of the last one of its school (Explosive Trap's fire, say, while a new fire trap is down), and two effects of one trap at once each show (two of Frost Trap's ices on the ground). The row of icons grows as it needs to: the traps down first, then the effects, oldest first.

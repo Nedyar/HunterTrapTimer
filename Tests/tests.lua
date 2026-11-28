@@ -796,6 +796,65 @@ M.Advance(19.25)
 check(M.Visible(Icon("fire")), "it stays its 20 seconds")
 M.Advance(0.375)
 check(not M.Visible(Icon("fire")), "and goes then")
+
+-- Flare's light: an icon counts its 30 seconds; with its 15 second cooldown,
+-- two can be lit at once (the user, 2026-11-28). It shows with the traps'
+-- effects off, and goes with no sound.
+local LIGHT = "1,0.9,0.5"
+eq(RowTexts(), "", "nothing shows before the Flare")
+before = #M.sounds
+M.Cast(1543)
+check(NoTrap(), "a Flare is no trap")
+eq(RowTexts(), "30 s", "a Flare shows its 30 seconds")
+eq(IconColor("flare"), LIGHT, "in pale yellow")
+icon = Icon("flare")
+eq(icon.texture.path, "icon:1543", "with Flare's icon")
+eq(icon.sweep.duration, 30, "its sweep lasts 30 seconds")
+icon.scripts.OnEnter(icon)
+eq(table.concat(GameTooltip.lines, " / "), "Flare / 30 |4second:seconds; remaining",
+    "its tooltip gives its name and the time left")
+icon.scripts.OnLeave(icon)
+M.Advance(15)
+M.Cast(1543)
+eq(RowTexts(), "15 s, 30 s", "a second Flare once the cooldown is over: two lit at once, the oldest first")
+ns.db.showEffects = false
+eq(RowTexts(), "15 s, 30 s", "they show with the traps' effects off")
+M.Cast(1499)
+eq(RowTexts(), "60 s, 15 s, 30 s", "a trap down comes first")
+M.Advance(15.125)
+eq(RowTexts(), "45 s, 14 s", "the first Flare goes after its 30 seconds")
+eq(#M.sounds, before, "with no sound")
+M.Advance(15)
+eq(RowTexts(), "30 s", "and the second after its own")
+eq(#ns.Traps.effects, 0, "no Flare is kept")
+eq(#M.sounds, before, "silent by default, its warning and its end")
+ns.db.showEffects = true
+Slash("clear")
+-- Its sounds, chosen on the Sounds page: one as its warning starts (with the
+-- traps' seconds left), one as it runs out. Its warning is the sound only.
+ns.db.sounds.flare.warn, ns.db.sounds.flare.ended = "toast", "alarm1"
+before = #M.sounds
+M.Cast(1543)
+M.Advance(19.875)
+eq(#M.sounds, before, "no warning with more than 10 seconds left")
+M.Advance(0.25)
+eq(#M.sounds, before + 1, "with 10 seconds left, its warning's sound")
+eq(M.sounds[#M.sounds], SOUNDKIT.UI_BNET_TOAST, "the one chosen")
+eq(IconColor("flare"), LIGHT, "its seconds do not turn red")
+check(not Icon("flare").flash:IsPlaying(), "nor does its icon flash")
+M.Advance(5)
+eq(#M.sounds, before + 1, "the warning sounds once")
+M.Advance(5)
+eq(#M.sounds, before + 2, "as it runs out, its end's sound")
+eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_1, "the one chosen")
+ns.db.warnSeconds = 0
+M.Cast(1543)
+M.Advance(30.125)
+eq(#M.sounds, before + 3, "with the warning off, only its end sounds")
+ns.db.warnSeconds = 10
+ns.db.sounds.flare.warn, ns.db.sounds.flare.ended = "none", "none"
+NoErrors("with Flares")
+
 -- With no enemy seen, it lasts until you leave combat, or its time is up.
 M.Cast(13795)
 M.Advance(2)
@@ -1034,15 +1093,15 @@ for _, f in ipairs(Frames("DropdownButton", "WowStyle1DropdownTemplate")) do
         dropdowns[#dropdowns + 1] = f
     end
 end
-eq(#dropdowns, 10, "two dropdowns for each of the four traps, and a third for the freeze's and the burn's early end")
+eq(#dropdowns, 12, "two dropdowns for each of the four traps and Flare, and a third for the freeze's and the burn's early end")
 local rowNames = {}
 for _, region in ipairs(soundsPage.frame.regions) do
     if region.kind == "FontString" and region.points and region.points[1][2] == 20 then
         rowNames[#rowNames + 1] = region.textValue
     end
 end
-eq(table.concat(rowNames, ", "), "Immolation Trap, Explosive Trap, Freezing Trap, Frost Trap",
-    "the traps by school, by the client's names")
+eq(table.concat(rowNames, ", "), "Immolation Trap, Explosive Trap, Freezing Trap, Frost Trap, Flare",
+    "the traps by school, then Flare, by the client's names")
 -- The rows go Immolation, Explosive, Freezing, Frost; each the warning's,
 -- then its effect's running out, then, for Immolation and Freezing Trap,
 -- its early end.
@@ -1056,8 +1115,15 @@ local xs = {}
 for _, dropdown in ipairs(dropdowns) do
     xs[#xs + 1] = dropdown.points[1][2]
 end
-eq(table.concat(xs, " "), "190 345 500 190 345 190 345 500 190 345",
+eq(table.concat(xs, " "), "190 345 500 190 345 190 345 500 190 345 190 345",
     "in three columns, the third only for Immolation and Freezing Trap")
+eq(dropdowns[11].selectedText .. ", " .. dropdowns[12].selectedText, "None, None", "Flare's are silent by default")
+M.Pick(dropdowns[12], "Whisper")
+eq(ns.db.sounds.flare.ended, "whisper", "Flare's end has its own dropdown")
+M.Pick(dropdowns[11], "Notification")
+eq(ns.db.sounds.flare.warn, "toast", "and its warning")
+M.Pick(dropdowns[11], "None")
+M.Pick(dropdowns[12], "None")
 M.Pick(dropdowns[8], "Whisper")
 eq(ns.db.sounds.freezing.early, "whisper", "the early end's dropdown sets its sound")
 M.Pick(dropdowns[8], "Alarm clock 3")
@@ -1432,6 +1498,8 @@ eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.freezing.ended, "alarm1 ala
     "a trap's good sound is kept, an unknown one replaced")
 eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.explosive.ended .. " " .. ns.db.sounds.immolation.warn,
     "raidWarning alarm3 raidWarning", "bad or missing traps get the defaults")
+eq(ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.ended, "none none",
+    "settings from before Flare had sounds leave them silent")
 -- Before 0.3.1 one sound played at every end: an early end keeps it.
 ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "toast" }, immolation = { ended = "x" },
     frost = { ended = "whisper", early = "toast" } } } })

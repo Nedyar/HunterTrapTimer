@@ -11,6 +11,9 @@
 -- it lasts (Traps.effects), the seconds in ice blue for a freeze or Frost
 -- Trap's ice, in orange for a burn or Explosive Trap's fire. The warning's
 -- sound, and the one as an effect ends, are each trap's own (ns.db.sounds).
+-- A Flare's light shows as an effect too, its seconds pale yellow, always
+-- (the options' effects are the traps'), with its own sounds, as its warning
+-- starts and as it runs out.
 --
 -- The icons make a row, from the first place leftwards, as far apart as
 -- totems in their row (the second right under the level circle): first the
@@ -64,8 +67,10 @@ local WHITE = { 1, 1, 1 }
 local RED = { 1, 0.25, 0.25 }
 local ICE = { 0.5, 0.8, 1 }
 local FIRE = { 1, 0.55, 0.2 }
--- An effect's seconds, and the line its tooltip adds.
-local EFFECT_COLORS = { freeze = ICE, burn = FIRE, flames = FIRE, ice = ICE }
+local LIGHT = { 1, 0.9, 0.5 }
+-- An effect's seconds, and the line its tooltip adds (a Flare's name says
+-- what it is).
+local EFFECT_COLORS = { freeze = ICE, burn = FIRE, flames = FIRE, ice = ICE, flare = LIGHT }
 local function EffectLine(kind)
     if kind == "freeze" then
         return L["Enemy frozen"]
@@ -73,8 +78,9 @@ local function EffectLine(kind)
         return L["Burning"]
     elseif kind == "flames" then
         return L["Fire on the ground"]
+    elseif kind == "ice" then
+        return L["Ice on the ground"]
     end
-    return L["Ice on the ground"]
 end
 
 -- The whole seconds shown for left: a trap's rounded up, as Blizzard's
@@ -106,9 +112,10 @@ local function FillTooltip(icon)
         if rank and rank ~= "" then
             GameTooltip:AddLine(rank, 0.5, 0.5, 0.5)
         end
-        if entry.kind then
+        local line = entry.kind and EffectLine(entry.kind)
+        if line then
             local color = EFFECT_COLORS[entry.kind]
-            GameTooltip:AddLine(EffectLine(entry.kind), color[1], color[2], color[3])
+            GameTooltip:AddLine(line, color[1], color[2], color[3])
         end
         local left = ShownSeconds(entry, math.max(0, entry.start + entry.duration - GetTime()))
         GameTooltip:AddLine((SPELL_TIME_REMAINING_SEC or L["%d s"]):format(left), 1, 0.82, 0)
@@ -336,7 +343,8 @@ end
 
 -- The row's places, in order: { slot, entry }. The traps down, the fire
 -- trap's first; while unlocked, a trap's place shows even with none down.
--- Then, when shown, the effects that last, oldest first.
+-- Then the effects that last, oldest first: the traps' when shown, the
+-- Flares' always.
 local function Places()
     local places = {}
     for _, slot in ipairs(ns.Traps.SLOTS) do
@@ -345,8 +353,8 @@ local function Places()
             places[#places + 1] = { slot = slot, entry = entry }
         end
     end
-    if ns.db.showEffects then
-        for _, effect in ipairs(ns.Traps.effects) do
+    for _, effect in ipairs(ns.Traps.effects) do
+        if ns.db.showEffects or effect.kind == "flare" then
             places[#places + 1] = { slot = effect.trap.slot, entry = effect }
         end
     end
@@ -423,13 +431,13 @@ function Display.Refresh()
 end
 
 -- entry's warning starts: the flash is drawn by Refresh, its trap's sound
--- plays once.
+-- plays once. A Flare's warning is its sound only.
 function Display.Warn(entry)
     ns.PlaySound(ns.db.sounds[entry.trap.key].warn)
 end
 
--- A trap's effect ended, early or as its time was up: its trap's sound for
--- that.
+-- A trap's effect ended, early or as its time was up, or a Flare's light:
+-- its sound for that.
 function Display.EffectEnded(effect, early)
     local sounds = ns.db.sounds[effect.trap.key]
     ns.PlaySound(early and sounds.early or sounds.ended)

@@ -35,12 +35,18 @@ long your hunter traps stay armed before they vanish.
   the ground. Its seconds are rounded down, as the game's aura tooltips
   round them (the armed trap's are rounded up, as a totem's). The countdown
   can be turned off in the options.
+- **Flare's light too.** A Flare you cast shows among the effects, counting
+  down its 30 seconds, its seconds in pale yellow; with its 15 second
+  cooldown, two can be lit at once. It shows even with the traps' effects
+  turned off.
 - **A sound for each trap.** On the options' Sounds page, each trap has its
   own sound for the warning and one for when its effect runs out, out of
   nine of the game's sounds or none; choosing one plays it. Freezing Trap's
   freeze and Immolation Trap's burn have one more, for when they end early,
   the enemy broken free or dead. By default the warnings play the raid
   warning, and every effect's end the third alarm clock, early or not.
+  Flare has a row too, for the warning before its light runs out and for
+  its end, both silent by default.
 - **Keeps the countdowns through a `/reload`.** The traps stay in the world
   when you reload the interface, and so do their countdowns.
 - **Every client language.** The texts are in English, German, Spanish (EU
@@ -152,7 +158,8 @@ down, one or one of each school, and let them run out or spring, told by
 the game's cooldown events (sprung far away, after the cooldown, in the
 trap's last moment, around a new cast of it) or by an effect that can be
 read; then each trap's effect and its end (a freeze broken or run out, a
-burn's enemies dying or the hunter leaving combat, the fire's and the ice's time); each
+burn's enemies dying or the hunter leaving combat, the fire's and the ice's time), Flares
+lit one after another; each
 trap's sounds, chosen on the Sounds page;
 they cover the warning, a `/reload` and a new login, moving the icon, the
 options, the saved settings, the probe, and every client language, which must translate

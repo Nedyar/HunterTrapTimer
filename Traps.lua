@@ -51,6 +51,9 @@
 -- freeze and the burn, which are on an enemy, another as they end early,
 -- the enemy broken free or dead (the user, 2026-11-18).
 --
+-- Flare, no trap, shows among the effects too, as long as its light lasts
+-- (the user, 2026-11-28; Traps.FLARE).
+--
 -- /htt probe (Probe.lua) shows what the client lets through.
 local _, ns = ...
 local Plain = ns.Plain
@@ -143,6 +146,19 @@ Traps.LIST = {
         effect = "flames",
         lasts = { 20 },
     },
+}
+
+-- Flare: its light lasts 30 seconds, and its cooldown is 15, so two can be
+-- lit at once (wowhead Forever, spell 1543, which lists no other rank; the
+-- user, 2026-11-28). Cast, it shows as an effect of its own, with a sound
+-- as its warning starts and one as it runs out (ns.db.sounds.flare, silent
+-- by default: the user, 2026-11-28); slot: its icons'.
+Traps.FLARE = {
+    key = "flare",
+    slot = "flare",
+    spells = { 1543 },
+    effect = "flare",
+    lasts = { 30 },
 }
 
 local bySpell = {}  -- [spellID] = { trap = trap, rank = rank }
@@ -458,7 +474,21 @@ function Traps.OnCastSent(spellID)
     end
 end
 
--- UNIT_SPELLCAST_SUCCEEDED for the hunter: a trap goes down.
+-- A Flare was cast: its light lasts from now.
+function Traps.Flare(spellID)
+    local flare = Traps.FLARE
+    local effect = {
+        kind = flare.effect, trap = flare, rank = 1, spellID = spellID,
+        icon = Plain(C_Spell.GetSpellTexture(spellID)),
+        start = GetTime(), duration = flare.lasts[1],
+    }
+    Traps.effects[#Traps.effects + 1] = effect
+    ns.Log("flare: %d s", effect.duration)
+    Changed()
+end
+
+-- UNIT_SPELLCAST_SUCCEEDED for the hunter: a trap goes down, or a Flare is
+-- lit.
 function Traps.OnSpellCast(unit, spellID)
     if Plain(unit) ~= "player" then
         return
@@ -467,6 +497,8 @@ function Traps.OnSpellCast(unit, spellID)
     local trap, rank = Traps.Find(spellID)
     if trap then
         Traps.Arm(trap, rank, spellID)
+    elseif spellID == Traps.FLARE.spells[1] then
+        Traps.Flare(spellID)
     end
 end
 
@@ -543,7 +575,8 @@ local function Gone(entry)
 end
 
 -- Tells the traps that went, ends those that have run out, starts their
--- warnings, and ends the effects whose time is up.
+-- warnings, ends the effects whose time is up, and starts the Flares'
+-- warnings.
 function Traps.Update()
     local now = GetTime()
     for _, entry in ipairs(Traps.Armed()) do
@@ -563,6 +596,12 @@ function Traps.Update()
     end)
     for _, effect in ipairs(over) do
         EndEffect(effect, "its time is up")
+    end
+    for _, effect in ipairs(Traps.effects) do
+        if effect.kind == "flare" and not effect.warned and effect.start + effect.duration - now <= ns.db.warnSeconds then
+            effect.warned = true
+            ns.Display.Warn(effect)
+        end
     end
     Changed()
 end

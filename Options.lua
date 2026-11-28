@@ -269,8 +269,9 @@ local function CreateSoundChoice(page, x, y, trapKey, which)
     return dropdown
 end
 
--- The traps on the sounds page, by school, by their keys in Traps.LIST.
-local SOUND_ROWS = { "immolation", "explosive", "freezing", "frost" }
+-- The traps on the sounds page, by school, by their keys in Traps.LIST, then
+-- Flare (Traps.FLARE).
+local SOUND_ROWS = { "immolation", "explosive", "freezing", "frost", "flare" }
 
 local function CreateSoundsPage()
     local page = CreateFrame("Frame")
@@ -302,7 +303,7 @@ local function CreateSoundsPage()
     end
     for row, key in ipairs(SOUND_ROWS) do
         local y = -124 - (row - 1) * 34
-        local trap
+        local trap = ns.Traps.FLARE.key == key and ns.Traps.FLARE or nil
         for _, one in ipairs(ns.Traps.LIST) do
             trap = one.key == key and one or trap
         end

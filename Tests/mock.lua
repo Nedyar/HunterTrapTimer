@@ -456,7 +456,7 @@ M.spellNames = {
     [13810] = "Frost Trap Aura", [13812] = "Explosive Trap Effect",
     [75] = "Auto Shot", [14282] = "Arcane Shot", [3044] = "Arcane Shot", [17253] = "Bite", [16827] = "Claw",
     [2973] = "Raptor Strike", [14261] = "Raptor Strike", [1978] = "Serpent Sting", [13550] = "Serpent Sting",
-    [26177] = "Charge",
+    [26177] = "Charge", [1543] = "Flare",
 }
 C_Spell = {
     GetSpellName = function(id) return M.spellNames[id] end,

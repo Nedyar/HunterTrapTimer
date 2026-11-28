@@ -86,12 +86,14 @@ end
 -- user chose them per trap (2026-11-17), the early one for the freeze and
 -- the burn (2026-11-18); by default the warning is the raid warning, as
 -- before, and every effect's end the third alarm clock (the user's choice),
--- early or not, as before.
+-- early or not, as before. A Flare's light (Traps.FLARE) has a warning and
+-- an end too, silent by default (the user, 2026-11-28).
 ns.DEFAULT_SOUNDS = {
     immolation = { warn = "raidWarning", ended = "alarm3", early = "alarm3" },
     explosive = { warn = "raidWarning", ended = "alarm3" },
     freezing = { warn = "raidWarning", ended = "alarm3", early = "alarm3" },
     frost = { warn = "raidWarning", ended = "alarm3" },
+    flare = { warn = "none", ended = "none" },
 }
 
 -- Plays one of ns.SOUNDS. One the client will not play gives the raid
