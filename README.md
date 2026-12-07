@@ -138,6 +138,12 @@ Each effect lasts its rank's whole time unless the addon sees it end:
   having taken hold if, as the trap sprang, that aura came or the game
   updated the cooldown of spell 1324500, as it does whenever a Freezing Trap
   catches an enemy; an enemy immune to it gets no freeze.
+  While the frozen enemy's nameplate shows, though, the freeze is followed
+  there: Blizzard's nameplate shows it among the enemy's crowd control
+  icons, which an addon can count in combat too. A freeze that began as a
+  nameplate's first such icon came ends as that icon goes, and your buffs
+  fading do not end it. With the nameplate out of sight, the enemy's
+  nameplates off, or another crowd control icon on it, it ends as above.
 - **Immolation Trap's burn** (15 seconds). The enemy it burns is the one
   you can see (your target, focus, mouseover, nameplates) that gained an
   aura as the trap sprang; should several, all of them count. The burn is

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- **A freeze followed on its enemy's nameplate**: while the frozen enemy's nameplate shows, Freezing Trap's freeze is followed by its crowd control icon there, so a buff of yours fading no longer ends its countdown; the icon going does, as the enemy breaks free or the freeze runs out. With the nameplate out of sight, enemy nameplates off, or another crowd control icon on that enemy, the freeze ends as before, with the first aura of yours that fades.
+
 ## 0.5.1
 
 - **Two Freezing Traps catching enemies almost at once are both told**: a Freezing Trap that caught an enemy as a second one went down was taken for the second's cast, so its springing and its freeze went untold, and only the second's freeze showed. The game's sign that a freeze took hold, never a cast's, now tells it.

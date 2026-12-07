@@ -201,6 +201,10 @@ local recentAuras = {}          -- { unit, guid, at } for each aura that turned 
 -- its freeze went untold).
 local replaced = {}
 local Gone  -- (below) tells a trap whose SPELL_UPDATE_COOLDOWN came went
+-- A freeze followed on its enemy's nameplate (below, Claim):
+local plateCC = {}             -- [nameplate token] = the crowd control icons it last showed
+local rises = {}               -- { token, at }: a nameplate's first crowd control icon came
+local plateEndAt = -math.huge  -- when a followed freeze last ended with its icon
 
 -- The trap a spell puts down, and its rank (nil when only the name matched).
 function Traps.Find(spellID)
@@ -289,6 +293,7 @@ function Traps.Clear()
     wipe(Traps.armed)
     wipe(Traps.effects)
     wipe(replaced)
+    wipe(rises)
     Changed()
     return true
 end
@@ -305,6 +310,69 @@ local function Victims(at)
         end
     end
     return victims
+end
+
+-- Following a freeze by its enemy's nameplate (the user, 2026-12-07: a buff
+-- of the hunter's fading must not end it). Blizzard's own nameplates show an
+-- enemy's crowd control icons, and an addon can count them in combat (/htt
+-- probe, 2026-11-16: a freeze's came as it took hold and went as the enemy
+-- broke free, early or on time), though not tell one from another. A freeze
+-- begun as a nameplate's first such icon came follows that nameplate while
+-- it shows and that icon is its only one; else, or once that nameplate
+-- goes, the freeze ends with an aura of the hunter's fading, as before
+-- (plateCC, rises, plateEndAt, above).
+
+-- The crowd control icons unit's Blizzard nameplate shows, or nil when it
+-- has none or they cannot be read.
+local function ShownCrowdControl(unit)
+    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+    if ns.IsSecret(plate) then
+        return nil
+    end
+    local auras = plate and plate.UnitFrame and plate.UnitFrame.AurasFrame
+    local list = auras and auras.CrowdControlListFrame
+    if not list then
+        return nil
+    end
+    local shown = list:IsShown()
+    if ns.IsSecret(shown) then
+        return nil
+    elseif not shown then
+        return 0
+    end
+    local count = 0
+    for _, child in ipairs({ list:GetChildren() }) do
+        local childShown = child:IsShown()
+        if ns.IsSecret(childShown) then
+            return nil
+        elseif childShown then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- Gives each freeze not followed yet, begun about when a nameplate's first
+-- crowd control icon came, that nameplate: one each, the oldest first.
+local function Claim()
+    local now = GetTime()
+    for i = #rises, 1, -1 do
+        if now - rises[i].at > KEEP_AURAS then
+            table.remove(rises, i)
+        end
+    end
+    for _, effect in ipairs(Traps.effects) do
+        if effect.kind == "freeze" and effect.plate == nil and not effect.unfollowed then
+            for i, rise in ipairs(rises) do
+                if math.abs(rise.at - effect.start) <= HOLD_WINDOW then
+                    effect.plate = rise.token
+                    table.remove(rises, i)
+                    ns.Log("freeze followed on %s", rise.token)
+                    break
+                end
+            end
+        end
+    end
 end
 
 -- entry's effect starts at the time at, lasting its rank's time unless left
@@ -326,6 +394,9 @@ local function StartEffect(entry, at, left)
         effect.victims = Victims(at)
     end
     Traps.effects[#Traps.effects + 1] = effect
+    if effect.kind == "freeze" then
+        Claim()
+    end
     ns.Log("%s: %.1f s%s", effect.kind, effect.duration,
         effect.victims and (", on %d enemies seen"):format(#effect.victims) or "")
     return effect
@@ -360,6 +431,84 @@ local function EffectsWhere(test)
         end
     end
     return picked
+end
+
+-- Stops following the freeze on nameplate token: it goes on as before, an
+-- aura of the hunter's fading ending it.
+local function Unfollow(token)
+    for _, effect in ipairs(Traps.effects) do
+        if effect.plate == token then
+            effect.plate, effect.unfollowed = nil, true
+            ns.Log("freeze no longer followed on %s", token)
+        end
+    end
+end
+
+-- Reads nameplate token's crowd control icons: a first one coming may be a
+-- freeze's (Claim); a freeze followed there ends as its icon goes, and is
+-- followed no more should another come, or the icons not be read.
+local function CheckPlate(token)
+    local ok, count = pcall(ShownCrowdControl, token)
+    count = ok and count or nil
+    local before = plateCC[token]
+    plateCC[token] = count
+    if count == nil then
+        Unfollow(token)
+        return
+    end
+    if count == 1 and before == 0 then
+        rises[#rises + 1] = { token = token, at = GetTime() }
+        Claim()
+    end
+    local followed = EffectsWhere(function(effect)
+        return effect.plate == token
+    end)
+    for _, effect in ipairs(followed) do
+        if count == 0 then
+            plateEndAt = GetTime()
+            EndEffect(effect, "its icon on the enemy went", true)
+        elseif count > 1 then
+            Unfollow(token)
+        end
+    end
+end
+
+-- The tokens of the nameplates followed.
+local function FollowedPlates()
+    local tokens = {}
+    for _, effect in ipairs(Traps.effects) do
+        if effect.plate then
+            tokens[effect.plate] = true
+        end
+    end
+    return tokens
+end
+
+-- An aura of the hunter's faded at the time at. A freeze followed on a
+-- nameplate whose icon went then was its; else it ends the freeze not
+-- followed that is due to end first (of two, either may be first: the
+-- earlier ending is the likelier), and one that ends none may be that of a
+-- freeze not told yet (Gone).
+local function AuraFaded(at)
+    for token in pairs(FollowedPlates()) do
+        CheckPlate(token)
+    end
+    if plateEndAt >= at - FREEZE_SETTLE then
+        plateEndAt = -math.huge  -- one fade each
+        return
+    end
+    local first
+    for _, effect in ipairs(Traps.effects) do
+        if effect.kind == "freeze" and effect.plate == nil and at - effect.start >= FREEZE_SETTLE
+            and (not first or effect.start + effect.duration < first.start + first.duration) then
+            first = effect
+        end
+    end
+    if first then
+        EndEffect(first, "an aura of yours faded", true)
+    else
+        auraEndAt = at
+    end
 end
 
 -- entry sprang (how it was told: why) at the time at, so it is gone. landed:
@@ -410,11 +559,18 @@ end
 
 -- An enemy's auras changed. One that turned up is kept a while, to find the
 -- enemies a burn caught. A trap's effect on it, when it can be read, says
--- that trap sprang, and how long its effect lasts.
+-- that trap sprang, and how long its effect lasts. Its nameplate's crowd
+-- control icons are read a moment later, once Blizzard's nameplate has had
+-- the news.
 function Traps.OnAura(unit, info)
     unit = Plain(unit)
     if type(unit) ~= "string" or not IsWatched(unit) or Plain(UnitCanAttack("player", unit)) == false then
         return
+    end
+    if unit:find("^nameplate%d") then
+        C_Timer.After(0, function()
+            CheckPlate(unit)
+        end)
     end
     local now = GetTime()
     if AddsAuras(info) then
@@ -431,6 +587,36 @@ function Traps.OnAura(unit, info)
             end
         end
     end
+end
+
+-- NAME_PLATE_UNIT_ADDED: what crowd control icons the nameplate shows to
+-- begin with, a moment later, once Blizzard's nameplate has it.
+function Traps.OnPlateAdded(token)
+    token = Plain(token)
+    if type(token) == "string" then
+        C_Timer.After(0, function()
+            CheckPlate(token)
+        end)
+    end
+end
+
+-- NAME_PLATE_UNIT_REMOVED: a freeze followed there ends if its enemy died;
+-- else it is followed no more (out of sight or reach).
+function Traps.OnPlateRemoved(token)
+    token = Plain(token)
+    if type(token) ~= "string" then
+        return
+    end
+    plateCC[token] = nil
+    if Plain(UnitIsDead(token)) == true then
+        local followed = EffectsWhere(function(effect)
+            return effect.plate == token
+        end)
+        for _, effect in ipairs(followed) do
+            EndEffect(effect, "its enemy died", true)
+        end
+    end
+    Unfollow(token)
 end
 
 -- An enemy may have died (UNIT_HEALTH, or its nameplate going): a burn whose
@@ -565,17 +751,14 @@ function Traps.OnCombatText(kind)
     if kind == "SPELL_AURA_START" then
         auraStartAt = now
     elseif kind == "SPELL_AURA_END" then
-        local first
-        for _, effect in ipairs(Traps.effects) do
-            if effect.kind == "freeze" and now - effect.start >= FREEZE_SETTLE
-                and (not first or effect.start + effect.duration < first.start + first.duration) then
-                first = effect
-            end
-        end
-        if first then
-            EndEffect(first, "an aura of yours faded", true)
+        -- With a freeze followed, a moment later, once the nameplates have
+        -- the news (AuraFaded).
+        if next(FollowedPlates()) then
+            C_Timer.After(0, function()
+                AuraFaded(now)
+            end)
         else
-            auraEndAt = now
+            AuraFaded(now)
         end
     end
 end
@@ -606,7 +789,7 @@ function Gone(entry)
     local freezing = entry.trap.effect == "freeze"
     if Held(entry, at) then
         local freeze = Sprang(entry, "its cooldown event", at, true)
-        if freeze and auraEndAt - at >= FREEZE_SETTLE then
+        if freeze and freeze.plate == nil and auraEndAt - at >= FREEZE_SETTLE then
             EndEffect(freeze, "an aura of yours faded", true)
         end
     elseif entry.start + entry.duration - at <= LAST_MOMENT then
@@ -755,8 +938,8 @@ function Traps.Init()
     WatchCombatText()
     local events = CreateFrame("Frame")
     ns.RegisterUnitEvents(events, { "player" }, "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED")
-    ns.RegisterEvents(events, "UNIT_AURA", "UNIT_HEALTH", "NAME_PLATE_UNIT_REMOVED", "SPELL_UPDATE_COOLDOWN",
-        "COMBAT_TEXT_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT")
+    ns.RegisterEvents(events, "UNIT_AURA", "UNIT_HEALTH", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+        "SPELL_UPDATE_COOLDOWN", "COMBAT_TEXT_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT")
     events:SetScript("OnEvent", function(_, event, ...)
         if event == "UNIT_SPELLCAST_SENT" then
             -- unit, target, castGUID, spellID
@@ -766,9 +949,14 @@ function Traps.Init()
             Traps.OnSpellCast(unit, spellID)
         elseif event == "UNIT_AURA" then
             Traps.OnAura(...)
+        elseif event == "NAME_PLATE_UNIT_ADDED" then
+            Traps.OnPlateAdded((...))
         elseif event == "UNIT_HEALTH" or event == "NAME_PLATE_UNIT_REMOVED" then
             if next(Traps.effects) then
                 Traps.OnUnitChanged((...))
+            end
+            if event == "NAME_PLATE_UNIT_REMOVED" then
+                Traps.OnPlateRemoved((...))
             end
         elseif event == "SPELL_UPDATE_COOLDOWN" then
             Traps.OnCooldown((...))

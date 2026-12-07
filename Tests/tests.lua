@@ -766,6 +766,130 @@ Slash("clear")
 ns.db.sounds.immolation.sprung, ns.db.sounds.freezing.sprung = "none", "none"
 ns.db.chats.immolation.sprung = "none"
 M.inGroup, M.combat = false, wasInCombat
+-- A freeze followed on its enemy's Blizzard nameplate: the crowd control
+-- icon there, not the hunter's buffs, tells its end (the user, 2026-12-07).
+local function FreezesOn()
+    local list = {}
+    for _, effect in ipairs(ns.Traps.effects) do
+        if effect.kind == "freeze" then
+            list[#list + 1] = tostring(effect.plate)
+        end
+    end
+    return table.concat(list, " ")
+end
+-- token's nameplate shows count crowd control icons, as an aura of its
+-- changes.
+local function PlateCC(token, count)
+    M.Plate(token, 0, count, nil)
+    M.Fire("UNIT_AURA", token, { isFullUpdate = false, addedAuras = SECRET })
+end
+local function Freeze(token)
+    M.Cast(1499)
+    M.Advance(2)
+    M.Spring(1499)
+    if token then
+        PlateCC(token, 1)
+    end
+    M.Advance(0.5)
+end
+ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "whisper", "readyCheck"
+M.AddUnit("nameplate7", {})
+M.AddUnit("nameplate8", {})
+M.Plate("nameplate7", 0, 0, nil)
+M.Plate("nameplate8", 0, 0, nil)
+M.Fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+M.Fire("NAME_PLATE_UNIT_ADDED", "nameplate8")
+M.Advance(0.125)
+Freeze("nameplate7")
+eq(FreezesOn(), "nameplate7", "a freeze whose enemy's first crowd control icon came with it is followed there")
+before = #M.sounds
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn() .. " " .. (#M.sounds - before), "nameplate7 0", "a buff of the hunter's fading does not end it")
+M.Advance(2)
+PlateCC("nameplate7", 0)
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn(), "", "its icon going does")
+eq((#M.sounds - before) .. " " .. M.sounds[#M.sounds], "1 " .. SOUNDKIT.TELL_MESSAGE, "early, told once")
+Slash("clear")
+-- Its nameplate going out of sight, it ends as before, with a fade.
+Freeze("nameplate7")
+M.Fire("NAME_PLATE_UNIT_REMOVED", "nameplate7")
+M.plates.nameplate7 = nil
+M.Advance(0.125)
+eq(FreezesOn(), "nil", "out of sight, it is followed no more")
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn(), "", "and a fade ends it")
+M.Plate("nameplate7", 0, 0, nil)
+M.Fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+M.Advance(0.125)
+Slash("clear")
+-- Its enemy dying, it ends.
+Freeze("nameplate7")
+M.units.nameplate7.dead = true
+M.Fire("NAME_PLATE_UNIT_REMOVED", "nameplate7")
+M.Advance(0.125)
+eq(FreezesOn(), "", "its enemy dead, it is over")
+M.units.nameplate7.dead = false
+M.Plate("nameplate7", 0, 0, nil)
+M.Fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+M.Advance(0.125)
+Slash("clear")
+-- Another crowd control icon on its enemy: no longer told apart.
+Freeze("nameplate7")
+PlateCC("nameplate7", 2)
+M.Advance(0.125)
+eq(FreezesOn(), "nil", "another crowd control icon there, it is followed no more")
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn(), "", "and a fade ends it")
+PlateCC("nameplate7", 0)
+M.Advance(0.125)
+Slash("clear")
+-- Two freezes, one followed: the followed one's end is not the other's.
+Freeze("nameplate8")
+M.Advance(3)
+Freeze(nil)
+eq(FreezesOn(), "nameplate8 nil", "a freeze with no icon seen is not followed")
+PlateCC("nameplate7", 1)
+M.Advance(0.25)
+eq(FreezesOn(), "nameplate8 nil", "an icon coming on another enemy seconds later is not its")
+PlateCC("nameplate7", 0)
+M.Advance(0.125)
+-- The hunter's aura fading as the nameplate has yet to show it.
+M.AuraFades()
+PlateCC("nameplate8", 0)
+M.Advance(0.25)
+eq(FreezesOn(), "nil", "the followed one's end, its icon gone and its aura faded, leaves the other")
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn(), "", "which a fade then ends")
+Slash("clear")
+-- A freeze told late, a buff of the hunter's fading meanwhile: followed on
+-- its nameplate, it goes on.
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499, { aura = false, hold = false })
+M.Advance(0.25)
+M.Fire("SPELL_UPDATE_COOLDOWN", 1324500)
+PlateCC("nameplate7", 1)
+M.AuraFades()
+M.Advance(0.25)
+eq(FreezesOn(), "nameplate7", "a freeze told late, a buff having faded meanwhile, goes on followed")
+PlateCC("nameplate7", 0)
+M.Advance(0.125)
+Slash("clear")
+-- A nameplate never read: its icon is no news.
+M.AddUnit("nameplate9", {})
+Freeze("nameplate9")
+eq(FreezesOn(), "nil", "an icon on a nameplate never read before does not follow the freeze")
+Slash("clear")
+ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "alarm3", "alarm3"
+for _, token in ipairs({ "nameplate7", "nameplate8", "nameplate9" }) do
+    M.units[token], M.plates[token] = nil, nil
+end
 ns.db.sounds.freezing.sprung = "none"
 Slash("clear")
 M.Cast(99001)
