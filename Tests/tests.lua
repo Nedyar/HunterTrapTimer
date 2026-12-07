@@ -658,6 +658,116 @@ M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
 M.Advance(0.5)
 eq(ns.Traps.armed.frost, armed, "nor one that comes just after a cast of its school was sent")
 Slash("clear")
+-- A Freezing Trap that catches an enemy as a second one goes down: both
+-- freezes are told (the user, 2026-12-07, in game: the first's went untold).
+local function Freezes()
+    local count = 0
+    for _, effect in ipairs(ns.Traps.effects) do
+        count = count + (effect.kind == "freeze" and 1 or 0)
+    end
+    return count
+end
+ns.db.sounds.freezing.sprung = "bossEmote"
+M.Cast(1499)
+M.Advance(31)
+before = #M.sounds
+-- The second cast's global cooldown and its sending, the first catching an
+-- enemy, then the second going down.
+M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
+M.Fire("UNIT_SPELLCAST_SENT", "player", "", "Cast-1", 1499)
+M.Advance(0.125)
+M.Spring(1499)
+M.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1499)
+M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
+M.Advance(0.5)
+eq(Freezes(), 1, "the first, catching an enemy as the second was cast, is told")
+eq(#M.sounds, before + 1, "with its springing's sound")
+local second = ns.Traps.armed.frost
+check(second ~= nil and second.start == M.time - 0.5, "the second is down")
+M.Advance(1)
+M.Spring(1499)
+M.Advance(0.5)
+eq(Freezes(), 2, "and the second, catching another enemy, too")
+eq(ns.Traps.armed.frost, nil, "nothing is left down")
+Slash("clear")
+-- The first catching an enemy just after the second went down.
+M.Cast(1499)
+M.Advance(31)
+before = #M.sounds
+M.Cast(1499)
+second = ns.Traps.armed.frost
+M.Advance(0.125)
+M.Spring(1499)
+M.Advance(0.5)
+eq(Freezes(), 1, "a freeze taking hold just after the second went down is the first's")
+eq(#M.sounds, before + 1, "told with its sound")
+eq(ns.Traps.armed.frost, second, "the second stays down")
+M.Advance(1)
+M.Spring(1499)
+M.Advance(0.5)
+eq(Freezes(), 2, "the second's own, later, is its")
+Slash("clear")
+-- A trap put down on another with no enemy caught leaves no freeze.
+M.Cast(1499)
+M.Advance(31)
+before = #M.sounds
+M.Cast(1499)
+M.Advance(2)
+eq(Freezes() .. " " .. (#M.sounds - before), "0 0", "a trap merely replaced did not spring")
+M.Spring(1499)
+M.Advance(0.5)
+eq(Freezes(), 1, "the second catching an enemy later is the second's alone")
+Slash("clear")
+M.Cast(1499)
+M.Advance(31)
+M.Cast(1499)
+Slash("clear")
+M.Fire("SPELL_UPDATE_COOLDOWN", 1324500)
+M.Advance(0.5)
+eq(Freezes(), 0, "/htt clear forgets a trap just replaced too")
+-- A trap that goes with the hunter out of combat did not spring: the game
+-- takes a trap away from a hunter gone too far (the user, in game,
+-- 2026-12-07: it sounded its springing). A trap that springs puts the hunter
+-- in combat at once. It is told as expired (the user, 2026-12-07).
+local wasInCombat = M.combat
+M.combat = false
+ns.db.sounds.immolation.sprung, ns.db.sounds.freezing.sprung = "bossEmote", "bossEmote"
+ns.db.sounds.immolation.expired, ns.db.sounds.freezing.expired = "readyCheck", "readyCheck"
+ns.db.chats.immolation.sprung, ns.db.chats.immolation.expired = "party", "party"
+M.inGroup = true
+local farSaid = #M.chat
+before = #M.sounds
+M.Cast(13795)
+M.Advance(10)
+M.Fire("SPELL_UPDATE_COOLDOWN", 13795)
+M.Advance(0.5)
+eq(Key("fire"), nil, "a trap the game took away goes")
+eq((#M.sounds - before) .. " " .. (#M.chat - farSaid), "1 1", "told once")
+eq(M.sounds[#M.sounds] .. " " .. M.chat[#M.chat], SOUNDKIT.READY_CHECK .. " PARTY: Immolation Trap has expired",
+    "as expired, not sprung")
+eq(#ns.Traps.effects, 0, "and no effect")
+M.Cast(1499)
+M.Advance(10)
+M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
+M.Advance(0.5)
+eq(tostring(Key("frost")) .. " " .. (#M.sounds - before), "nil 2", "a Freezing Trap's too")
+eq(M.sounds[#M.sounds], SOUNDKIT.READY_CHECK, "as expired")
+ns.db.sounds.immolation.expired, ns.db.sounds.freezing.expired = "none", "none"
+ns.db.chats.immolation.expired = "none"
+before = #M.sounds
+M.combat = true
+M.Cast(13795)
+M.Advance(10)
+M.Spring(13795)
+M.Advance(0.5)
+eq(Key("fire"), nil, "in combat, a trap that goes ...")
+eq((#M.sounds - before) .. " " .. M.chat[#M.chat], "1 PARTY: Immolation Trap has been triggered", "... sprang")
+Slash("clear")
+ns.db.sounds.immolation.sprung, ns.db.sounds.freezing.sprung = "none", "none"
+ns.db.chats.immolation.sprung = "none"
+M.inGroup, M.combat = false, wasInCombat
+ns.db.sounds.freezing.sprung = "none"
+Slash("clear")
 M.Cast(99001)
 M.Advance(2)
 M.Spring(99001)
@@ -1736,7 +1846,8 @@ eq(#tips, 7, "every title of the chat page")
 eq(tips[1], "Placed / launched: When you put the trap down, or cast Flare.", "the trap put down")
 eq(tips[2], "About to expire: When the trap, or Flare's light, is about to run out: as many seconds before as the"
     .. " warning on the main page says. Never with the warning off.", "about to expire")
-eq(tips[3], "Expired: When the trap, or Flare's light, runs out of time.", "expired")
+eq(tips[3], "Expired: When the trap, or Flare's light, runs out of time, or the game takes the trap away from"
+    .. " you gone too far.", "expired")
 eq(tips[4], "Triggered: When something steps on the trap and it springs.", "triggered")
 eq(tips[5], "Dispelled: When the trap's effect ends before its time: the frozen enemy breaks free, or the enemies it"
     .. " burns die or you leave combat.", "dispelled")

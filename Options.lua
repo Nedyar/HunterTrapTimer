@@ -323,7 +323,7 @@ local function MomentTooltip(moment)
     elseif moment == "warn" then
         return L["When the trap, or Flare's light, is about to run out: as many seconds before as the warning on the main page says. Never with the warning off."]
     elseif moment == "expired" then
-        return L["When the trap, or Flare's light, runs out of time."]
+        return L["When the trap, or Flare's light, runs out of time, or the game takes the trap away from you gone too far."]
     elseif moment == "sprung" then
         return L["When something steps on the trap and it springs."]
     elseif moment == "early" then

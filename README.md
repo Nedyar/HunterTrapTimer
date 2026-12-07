@@ -110,7 +110,13 @@ puts you in combat at that very moment, so its effect can seldom be read
   cast and once as the trap goes down: those are told apart by the cast
   around them. One in the trap's last moment is the trap running out. The
   spell ID says which trap it was, so with both traps down the right one
-  goes.
+  goes. One that comes with the hunter out of combat is not a springing,
+  as a trap that springs puts the hunter in combat at once: the game takes
+  a trap away from a hunter gone too far, and that is told as expired.
+- **A freeze taking hold.** As a Freezing Trap catches an enemy, the game
+  updates the cooldown of spell 1324500, which no cast does. So a Freezing
+  Trap that catches an enemy as a new one goes down is told too, apart from
+  the new one.
 
 Until version 0.2 the addon guessed instead, from auras turning up on
 enemies and fire or frost on them. That saw only enemies near you, and in a

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- **Two Freezing Traps catching enemies almost at once are both told**: a Freezing Trap that caught an enemy as a second one went down was taken for the second's cast, so its springing and its freeze went untold, and only the second's freeze showed. The game's sign that a freeze took hold, never a cast's, now tells it.
+- **A trap taken away is told as expired, not sprung**: going too far from a trap, the game takes it away, and that was told as its springing. A trap that springs puts you in combat at once, so one that goes while you are out of combat is now told as expired. In combat the two still cannot be told apart.
+
 ## 0.5.0
 
 - **Announcements in chat**: a new page under the options, Chat announcements, tells each moment of each trap and of Flare in the chat you choose for it (/say, /party, /raid or /instance, each named by the game's own command for it, one at most): a trap put down or a Flare cast, about to expire, expired, and, of a trap, sprung, its sudden end (Freezing Trap's freeze broken, Immolation Trap's burn over early), its effect about to end, and its effect ended. The warnings start as the icon shows the warning's seconds. All are off by default. A group's chat goes, if you are not in that group, to the next one you are in, from /instance to /raid to /party; in none, nothing is written. /say is written in only inside dungeons, raids and battlegrounds, as the game lets addons write in it elsewhere only as you press a key or click. Each column's title explains its moment in a tooltip. Test traps are never announced.

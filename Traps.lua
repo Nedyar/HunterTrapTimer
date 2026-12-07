@@ -194,6 +194,13 @@ local auraStartAt = -math.huge  -- of the last SPELL_AURA_START combat text: the
 local auraEndAt = -math.huge    -- of the last SPELL_AURA_END combat text that ended no freeze
 local tookHoldAt = -math.huge   -- of the last SPELL_UPDATE_COOLDOWN for FREEZE_TOOK_HOLD
 local recentAuras = {}          -- { unit, guid, at } for each aura that turned up on an enemy lately
+-- [slot] = { entry, at }: the trap a new one of its school replaced, and
+-- when, not told to have sprung. A freeze taking hold within ARMING of that
+-- is its (Traps.OnCooldown): the new one cannot spring that soon (the user,
+-- 2026-12-07: a Freezing Trap caught an enemy as a second one went down, and
+-- its freeze went untold).
+local replaced = {}
+local Gone  -- (below) tells a trap whose SPELL_UPDATE_COOLDOWN came went
 
 -- The trap a spell puts down, and its rank (nil when only the name matched).
 function Traps.Find(spellID)
@@ -236,7 +243,18 @@ end
 
 -- Puts trap down in its slot, replacing the one there. start: when it went
 -- down, now unless given (a trap taken back after /reload). Returns its entry.
+-- The one replaced, whose SPELL_UPDATE_COOLDOWN came, is told first; one not
+-- told to have sprung is kept a moment (replaced).
 function Traps.Arm(trap, rank, spellID, duration, start)
+    local old = Traps.armed[trap.slot]
+    if old and not old.test and not start then
+        if old.goneAt then
+            Gone(old)
+        end
+        if Traps.armed[trap.slot] == old then
+            replaced[trap.slot] = { entry = old, at = GetTime() }
+        end
+    end
     local entry = {
         trap = trap, rank = rank, spellID = spellID,
         icon = Plain(C_Spell.GetSpellTexture(spellID)),
@@ -270,6 +288,7 @@ function Traps.Clear()
     end
     wipe(Traps.armed)
     wipe(Traps.effects)
+    wipe(replaced)
     Changed()
     return true
 end
@@ -461,6 +480,16 @@ function Traps.OnCooldown(spellID)
     local now = GetTime()
     if spellID == FREEZE_TOOK_HOLD then
         tookHoldAt = now
+        -- A Freezing Trap just replaced caught an enemy.
+        for slot, one in pairs(replaced) do
+            if one.entry.trap.effect == "freeze" and now - one.at <= ARMING then
+                replaced[slot] = nil
+                ns.Log("sprang (its freeze took hold as a new one went down): %s", one.entry.trap.key)
+                ns.Announce("sprung", one.entry)
+                StartEffect(one.entry, now)
+                Changed()
+            end
+        end
         return
     end
     for _, entry in pairs(Traps.armed) do
@@ -563,12 +592,14 @@ end
 -- hold: it went, unless a trap of its school was cast then. A Freezing Trap
 -- with signs that its freeze took hold sprang, whenever that was (and if an
 -- aura of the hunter's faded since, the enemy already broke free); else, at
--- its last moment, a trap ran out.
-local function Gone(entry)
+-- its last moment, a trap ran out. A freeze that took hold (FREEZE_TOOK_HOLD,
+-- never a cast's) says it sprang, a trap of its school cast then or not.
+function Gone(entry)
     local at = entry.goneAt
     entry.goneAt = nil
     local slot = entry.trap.slot
-    if (lastSent[slot] or -math.huge) >= at - CONFIRM then
+    local caught = entry.trap.effect == "freeze" and math.abs(tookHoldAt - at) <= HOLD_WINDOW
+    if not caught and (lastSent[slot] or -math.huge) >= at - CONFIRM then
         ns.Log("cooldown event of a new cast: %s stays", entry.trap.key)
         return
     end
@@ -582,6 +613,16 @@ local function Gone(entry)
         ns.Log("ran out: %s", entry.trap.key)
         Traps.armed[slot] = nil
         ns.Announce("expired", entry)
+    elseif Plain(UnitAffectingCombat("player")) ~= true then
+        -- A trap that springs puts the hunter in combat at that very moment
+        -- (/htt probe); out of combat it did not spring, but went: the game
+        -- takes a trap away from a hunter gone too far (the user, in game,
+        -- 2026-12-07: it sounded its springing). It is told as expired (the
+        -- user, 2026-12-07).
+        ns.Log("taken away, the hunter out of combat: %s", entry.trap.key)
+        Traps.armed[slot] = nil
+        ns.Announce("expired", entry)
+        Changed()
     else
         Sprang(entry, "its cooldown event", at, not freezing)
     end

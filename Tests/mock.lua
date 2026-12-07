@@ -418,6 +418,7 @@ C_CombatLog = { IsCombatLogRestricted = function() return true end }
 function GetBuildInfo() return "1.60.1", "70205", "Oct 1 2026", 16001 end
 function GetLocale() return M.locale or "enUS" end
 function InCombatLockdown() return M.combat end
+function UnitAffectingCombat(unit) return unit == "player" and M.combat or false end
 
 Settings = {
     RegisterCanvasLayoutCategory = function(frame, name)
