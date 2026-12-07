@@ -9,11 +9,9 @@
 -- turn red, and the icon flashes, while the warning is on. The icon goes when
 -- the trap runs out; one that springs shows its effect's icon and time while
 -- it lasts (Traps.effects), the seconds in ice blue for a freeze or Frost
--- Trap's ice, in orange for a burn or Explosive Trap's fire. The warning's
--- sound, and the one as an effect ends, are each trap's own (ns.db.sounds).
--- A Flare's light shows as an effect too, its seconds pale yellow, always
--- (the options' effects are the traps'), with its own sounds, as its warning
--- starts and as it runs out.
+-- Trap's ice, in orange for a burn or Explosive Trap's fire. A Flare's light
+-- shows as an effect too, its seconds pale yellow, always (the options'
+-- effects are the traps'). The sounds are Announce.lua's.
 --
 -- The icons make a row, from the first place leftwards, as far apart as
 -- totems in their row (the second right under the level circle): first the
@@ -83,13 +81,7 @@ local function EffectLine(kind)
     end
 end
 
--- The whole seconds shown for left: a trap's rounded up, as Blizzard's
--- totems' (TotemFrame.lua); an effect's down, as the game's aura tooltips,
--- which the user compares them with (screenshots, 2026-11-17: rounded up,
--- the freeze read one second more than the enemy's aura).
-local function ShownSeconds(entry, left)
-    return entry.kind and math.floor(left) or math.ceil(left)
-end
+local ShownSeconds = ns.ShownSeconds
 
 local anchor  -- where the first icon sits; any icon drags it while unlocked
 local mover   -- the green cover and hint shown while unlocked
@@ -428,19 +420,6 @@ function Display.Refresh()
     end
     mover:SetShown(not ns.db.locked)
     anchor:SetShown(#places > 0)
-end
-
--- entry's warning starts: the flash is drawn by Refresh, its trap's sound
--- plays once. A Flare's warning is its sound only.
-function Display.Warn(entry)
-    ns.PlaySound(ns.db.sounds[entry.trap.key].warn)
-end
-
--- A trap's effect ended, early or as its time was up, or a Flare's light:
--- its sound for that.
-function Display.EffectEnded(effect, early)
-    local sounds = ns.db.sounds[effect.trap.key]
-    ns.PlaySound(early and sounds.early or sounds.ended)
 end
 
 -- Under the player frame, where a totem sits, or free on the screen. Under

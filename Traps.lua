@@ -46,13 +46,13 @@
 --   dispelled cannot be told: then it runs its time out.
 -- - Explosive Trap's fire and Frost Trap's ice, which stay on the ground
 --   their whole time, whoever dies (the user, 2026-11-17).
--- Each trap's effect may end with a sound of the player's choosing
--- (ns.db.sounds, Display.EffectEnded): one as its time is up, and for the
--- freeze and the burn, which are on an enemy, another as they end early,
--- the enemy broken free or dead (the user, 2026-11-18).
---
 -- Flare, no trap, shows among the effects too, as long as its light lasts
 -- (the user, 2026-11-28; Traps.FLARE).
+--
+-- Each moment of a trap or a Flare (ns.MOMENTS: put down, about to run out,
+-- run out, sprung, its effect ended early, about to end, ended) plays the
+-- sound and tells the chat chosen for it (ns.Announce; the user,
+-- 2026-12-07).
 --
 -- /htt probe (Probe.lua) shows what the client lets through.
 local _, ns = ...
@@ -79,9 +79,12 @@ local LEEWAY = 0.5
 -- own. The soonest a trap was seen to spring was 0.9 seconds after it.
 local ARMING = 0.5
 -- A trap's SPELL_UPDATE_COOLDOWN is taken for its going this long after it
--- came, unless a trap of its school was cast meanwhile (or just before): then
--- it was that cast's global cooldown. A cast that goes off replaces the trap
--- anyway; one that fails leaves it down.
+-- came, unless a trap of its school was cast meanwhile (or just before):
+-- then it was that cast's global cooldown. A cast that goes off replaces the
+-- trap anyway; one that fails leaves it down. (Waiting 0.1 seconds was too
+-- little: a second Freezing Trap put down on the first sounded its
+-- springing, in game, 2026-12-07.) A Freezing Trap whose freeze took hold
+-- is told at once (Update).
 local CONFIRM = 0.4
 -- One that comes this close to the end of the trap's 60 seconds is the trap
 -- running out.
@@ -109,8 +112,8 @@ local KEEP_AURAS = 2
 -- the last two on the ground); lasts: how
 -- long, in seconds, by rank, the last for ranks past the list's (Classic's
 -- times: the probe saw rank 1's freeze last 10 seconds, and Immolation
--- Trap's burn tick every 3 seconds); endsEarly: its effect, on an enemy, can
--- end before its time, with a sound of its own.
+-- Trap's burn tick every 3 seconds). The effects on an enemy, the freeze and
+-- the burn, can end early (ns.ROW_MOMENTS).
 Traps.LIST = {
     {
         key = "immolation",
@@ -119,7 +122,6 @@ Traps.LIST = {
         effects = { 13797, 14298, 14299, 14300, 14301 },
         effect = "burn",
         lasts = { 15 },
-        endsEarly = true,
     },
     {
         key = "freezing",
@@ -128,7 +130,6 @@ Traps.LIST = {
         effects = { 3355, 14308, 14309 },
         effect = "freeze",
         lasts = { 10, 15, 20 },
-        endsEarly = true,
     },
     {
         key = "frost",
@@ -150,9 +151,8 @@ Traps.LIST = {
 
 -- Flare: its light lasts 30 seconds, and its cooldown is 15, so two can be
 -- lit at once (wowhead Forever, spell 1543, which lists no other rank; the
--- user, 2026-11-28). Cast, it shows as an effect of its own, with a sound
--- as its warning starts and one as it runs out (ns.db.sounds.flare, silent
--- by default: the user, 2026-11-28); slot: its icons'.
+-- user, 2026-11-28). Cast, it shows as an effect of its own, its light,
+-- with moments of its own (ns.ROW_MOMENTS.flare); slot: its icons'.
 Traps.FLARE = {
     key = "flare",
     slot = "flare",
@@ -289,12 +289,12 @@ local function Victims(at)
 end
 
 -- entry's effect starts at the time at, lasting its rank's time unless left
--- is given (read from its aura). Kept only when effects are shown, or it
--- ends with a sound. Returns it, if kept.
+-- is given (read from its aura). Kept only when effects are shown, or a
+-- moment of it has a sound or a chat. Returns it, if kept.
 local function StartEffect(entry, at, left)
     local trap, rank = entry.trap, entry.rank
-    local sounds = ns.db.sounds[trap.key]
-    if not (ns.db.showEffects or sounds.ended ~= "none" or sounds.early and sounds.early ~= "none") then
+    if not (ns.db.showEffects or ns.Announces(trap, "soon") or ns.Announces(trap, "early")
+        or ns.Announces(trap, "ended")) then
         return
     end
     local effectID = trap.effects[rank or 1]
@@ -312,9 +312,9 @@ local function StartEffect(entry, at, left)
     return effect
 end
 
--- An effect is over (how it was told: why), with its trap's sound. early:
--- told by the enemy, not the clock, so before its time unless ON_TIME from
--- it.
+-- An effect is over (how it was told: why): a Flare's light has run out; a
+-- trap's effect has ended, early if told by the enemy, not the clock, and
+-- not ON_TIME from its end.
 local function EndEffect(effect, why, early)
     for index, one in ipairs(Traps.effects) do
         if one == effect then
@@ -324,7 +324,10 @@ local function EndEffect(effect, why, early)
     end
     early = early and effect.start + effect.duration - GetTime() > ON_TIME or false
     ns.Log("%s over (%s)%s", effect.kind, why, early and ", early" or "")
-    ns.Display.EffectEnded(effect, early)
+    -- An effect's end told as its icon showed 0 (Update) is not told again.
+    if not effect.endTold then
+        ns.Announce(effect.kind == "flare" and "expired" or early and "early" or "ended", effect)
+    end
     Changed()
 end
 
@@ -346,6 +349,7 @@ end
 local function Sprang(entry, why, at, landed, left)
     ns.Log("sprang (%s): %s", why, entry.trap.key)
     Traps.armed[entry.trap.slot] = nil
+    ns.Announce("sprung", entry)
     local effect = landed and StartEffect(entry, at, left) or nil
     Changed()
     return effect
@@ -474,7 +478,7 @@ function Traps.OnCastSent(spellID)
     end
 end
 
--- A Flare was cast: its light lasts from now.
+-- A Flare was cast: its light lasts from now. Returns it.
 function Traps.Flare(spellID)
     local flare = Traps.FLARE
     local effect = {
@@ -485,6 +489,7 @@ function Traps.Flare(spellID)
     Traps.effects[#Traps.effects + 1] = effect
     ns.Log("flare: %d s", effect.duration)
     Changed()
+    return effect
 end
 
 -- UNIT_SPELLCAST_SUCCEEDED for the hunter: a trap goes down, or a Flare is
@@ -496,9 +501,9 @@ function Traps.OnSpellCast(unit, spellID)
     spellID = Plain(spellID)
     local trap, rank = Traps.Find(spellID)
     if trap then
-        Traps.Arm(trap, rank, spellID)
+        ns.Announce("placed", Traps.Arm(trap, rank, spellID))
     elseif spellID == Traps.FLARE.spells[1] then
-        Traps.Flare(spellID)
+        ns.Announce("placed", Traps.Flare(spellID))
     end
 end
 
@@ -546,11 +551,19 @@ function Traps.OnCombatText(kind)
     end
 end
 
--- entry's SPELL_UPDATE_COOLDOWN came CONFIRM seconds ago: it went, unless a
--- trap of its school was cast then. A Freezing Trap with signs that its
--- freeze took hold sprang, whenever that was (and if an aura of the hunter's
--- faded since, the enemy already broke free); else, at its last moment, a
--- trap ran out.
+-- Whether entry is a Freezing Trap with signs that its freeze took hold
+-- about at (its SPELL_UPDATE_COOLDOWN's time): a new cast's global cooldown
+-- has none.
+local function Held(entry, at)
+    return entry.trap.effect == "freeze"
+        and (math.abs(tookHoldAt - at) <= HOLD_WINDOW or math.abs(auraStartAt - at) <= HOLD_WINDOW)
+end
+
+-- entry's SPELL_UPDATE_COOLDOWN came CONFIRM seconds ago, or its freeze took
+-- hold: it went, unless a trap of its school was cast then. A Freezing Trap
+-- with signs that its freeze took hold sprang, whenever that was (and if an
+-- aura of the hunter's faded since, the enemy already broke free); else, at
+-- its last moment, a trap ran out.
 local function Gone(entry)
     local at = entry.goneAt
     entry.goneAt = nil
@@ -560,8 +573,7 @@ local function Gone(entry)
         return
     end
     local freezing = entry.trap.effect == "freeze"
-    local held = math.abs(tookHoldAt - at) <= HOLD_WINDOW or math.abs(auraStartAt - at) <= HOLD_WINDOW
-    if freezing and held then
+    if Held(entry, at) then
         local freeze = Sprang(entry, "its cooldown event", at, true)
         if freeze and auraEndAt - at >= FREEZE_SETTLE then
             EndEffect(freeze, "an aura of yours faded", true)
@@ -569,26 +581,54 @@ local function Gone(entry)
     elseif entry.start + entry.duration - at <= LAST_MOMENT then
         ns.Log("ran out: %s", entry.trap.key)
         Traps.armed[slot] = nil
+        ns.Announce("expired", entry)
     else
         Sprang(entry, "its cooldown event", at, not freezing)
     end
 end
 
+-- Whether one (a trap down or an effect), with left seconds, is within its
+-- warning: the seconds its icon shows (ns.ShownSeconds) are the warning's
+-- or fewer.
+local function InWarning(one, left)
+    return ns.db.warnSeconds > 0 and ns.ShownSeconds(one, left) <= ns.db.warnSeconds
+end
+
+-- A warning going on (one: a trap down or an effect, warned since before
+-- one.beepAt, with left seconds): once a second from the warning on, with
+-- each new second its icon shows down to 1, its sound again, if it repeats
+-- (ns.Repeat; the user, 2026-12-07: only the warnings, which last; as many
+-- sounds as the warning's seconds).
+local function Repeat(one, moment, now, left)
+    if one.beepAt and now >= one.beepAt and ns.ShownSeconds(one, left) >= 1 then
+        while one.beepAt <= now do
+            one.beepAt = one.beepAt + 1
+        end
+        ns.Repeat(moment, one)
+    end
+end
+
 -- Tells the traps that went, ends those that have run out, starts their
--- warnings, ends the effects whose time is up, and starts the Flares'
--- warnings.
+-- warnings, ends the effects whose time is up, and starts the warnings of
+-- those left: a Flare's light about to run out, a trap's effect about to
+-- end. Warnings going on repeat their sounds.
 function Traps.Update()
     local now = GetTime()
     for _, entry in ipairs(Traps.Armed()) do
         local left = entry.start + entry.duration - now
-        if entry.goneAt and now - entry.goneAt >= CONFIRM then
+        -- A freeze that took hold tells at once that the trap sprang (the
+        -- user, 2026-12-07: the sound with the springing).
+        if entry.goneAt and (now - entry.goneAt >= CONFIRM or Held(entry, entry.goneAt)) then
             Gone(entry)
         elseif left <= 0 then
             ns.Log("ran out: %s", entry.trap.key)
             Traps.armed[entry.trap.slot] = nil
-        elseif not entry.warned and ns.db.warnSeconds > 0 and left <= ns.db.warnSeconds then
-            entry.warned = true
-            ns.Display.Warn(entry)
+            ns.Announce("expired", entry)
+        elseif not entry.warned and InWarning(entry, left) then
+            entry.warned, entry.beepAt = true, now + 1
+            ns.Announce("warn", entry)
+        elseif entry.warned then
+            Repeat(entry, "warn", now, left)
         end
     end
     local over = EffectsWhere(function(effect)
@@ -598,9 +638,19 @@ function Traps.Update()
         EndEffect(effect, "its time is up")
     end
     for _, effect in ipairs(Traps.effects) do
-        if effect.kind == "flare" and not effect.warned and effect.start + effect.duration - now <= ns.db.warnSeconds then
-            effect.warned = true
-            ns.Display.Warn(effect)
+        local moment = effect.kind == "flare" and "warn" or "soon"
+        local left = effect.start + effect.duration - now
+        if not effect.endTold and ns.ShownSeconds(effect, left) < 1 then
+            -- An effect, or a Flare's light, ends as its icon shows 0, its
+            -- last second (the user, 2026-12-07: its sound and chat with the
+            -- 0).
+            effect.endTold = true
+            ns.Announce(effect.kind == "flare" and "expired" or "ended", effect)
+        elseif not effect.warned and InWarning(effect, left) then
+            effect.warned, effect.beepAt = true, now + 1
+            ns.Announce(moment, effect)
+        elseif effect.warned then
+            Repeat(effect, moment, now, left)
         end
     end
     Changed()
@@ -644,6 +694,8 @@ function Traps.Restore(isReloadingUi)
             local entry = Traps.Arm(trap, type(one.rank) == "number" and one.rank or nil, one.spellID, one.duration,
                 one.start)
             entry.warned = one.warned == true
+            -- A warning going on keeps repeating, from a second on.
+            entry.beepAt = entry.warned and now + 1 or nil
         end
     end
 end

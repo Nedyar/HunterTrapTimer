@@ -3,7 +3,7 @@
 -- M holds the simulated world: the clock, the units and their auras, the
 -- spells the player knows, and what the addon printed and played.
 M = {
-    printed = {}, errors = {}, sounds = {}, time = 1000, timers = {}, combat = false,
+    printed = {}, errors = {}, sounds = {}, chat = {}, time = 1000, timers = {}, combat = false,
     units = {}, eventFrames = {}, allFrames = {}, known = {}, subcategories = {},
     aurasSecret = false,   -- C_Secrets says auras are secret now (combat restrictions)
 }
@@ -251,6 +251,9 @@ function M.NewMenuDescription()
     local description = { entries = {} }
     function description:CreateRadio(text, isSelected, setSelected, data)
         local entry = { kind = "radio", text = text, isSelected = isSelected, setSelected = setSelected, data = data }
+        function entry:SetTitleAndTextTooltip(title, tooltip)
+            self.tooltipTitle, self.tooltip = title, tooltip
+        end
         self.entries[#self.entries + 1] = entry
         return entry
     end
@@ -290,6 +293,7 @@ local templates = {
         f.Text, f.Low, f.High = f:CreateFontString(), f:CreateFontString(), f:CreateFontString()
     end,
     UIPanelButtonTemplate = function() end,
+    DialogBorderTemplate = function() end,
     UIRadioButtonTemplate = function(f) f.text = f:CreateFontString() end,
     PortraitFrameTemplate = function() end,
     UIPanelScrollFrameTemplate = function() end,
@@ -368,7 +372,11 @@ function GameTooltip:IsOwned(frame) return self.owner == frame end
 SOUNDKIT = {
     RAID_WARNING = 8959, RAID_BOSS_EMOTE_WARNING = 12197, UI_RAID_BOSS_WHISPER_WARNING = 37666, READY_CHECK = 8960,
     ALARM_CLOCK_WARNING_1 = 18871, ALARM_CLOCK_WARNING_2 = 12867, ALARM_CLOCK_WARNING_3 = 12889, TELL_MESSAGE = 3081,
-    UI_BNET_TOAST = 18019,
+    UI_BNET_TOAST = 18019, UI_PET_BATTLES_TRAP_READY = 28814, MAP_PING = 3175, IG_QUEST_LIST_COMPLETE = 878,
+    UI_AUTO_QUEST_COMPLETE = 23404, UI_WORLDQUEST_COMPLETE = 73277, IG_PVP_UPDATE = 4574, PVP_THROUGH_QUEUE = 8459,
+    LFG_ROLE_CHECK = 17317, UI_BATTLEGROUND_COUNTDOWN_TIMER = 25477, UI_BATTLEGROUND_COUNTDOWN_FINISHED = 25478,
+    UI_COUNTDOWN_TIMER = 158565, UI_COUNTDOWN_FINISHED = 158566, GM_CHAT_WARNING = 15273, UI_EPICLOOT_TOAST = 31578,
+    UI_LEGENDARY_LOOT_TOAST = 63971, UI_RAID_BOSS_DEFEATED = 50111,
 }
 -- Blizzard's player frame, and the texts the client translates.
 PlayerFrame = CreateFrame("Frame", "PlayerFrame", UIParent)
@@ -377,6 +385,7 @@ BUFF_DURATION_WARNING_TIME = 60
 GameFontNormalSmall = { GetFont = function() return "Fonts\\FRIZQT__.TTF", 10, "" end }
 SPELL_TIME_REMAINING_SEC = "%d |4second:seconds; remaining"
 HUD_EDIT_MODE_PLAYER_FRAME_LABEL = "Player Frame"
+ACCEPT, CANCEL = "Accept", "Cancel"
 C_Texture = {
     GetAtlasInfo = function(atlas)
         if atlas == "CircleMask" then
@@ -441,7 +450,28 @@ end
 function UnitGUID(unit) local u = M.units[unit] return u and (u.secretGUID and SECRET or u.guid) end
 function UnitCanAttack(_, unit) local u = M.units[unit] return u ~= nil and not u.friendly end
 function UnitIsDead(unit) local u = M.units[unit] return u ~= nil and u.dead == true end
-function IsInGroup() return M.inGroup == true end
+-- The hunter's groups: inGroup, a party (or raid) of their own; inRaid, a
+-- raid; instanceGroup, a group the game made for an instance; and whether
+-- they are in a dungeon, raid or battleground (inInstance).
+LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
+function IsInGroup(category)
+    if category == LE_PARTY_CATEGORY_HOME then return M.inGroup == true end
+    if category == LE_PARTY_CATEGORY_INSTANCE then return M.instanceGroup == true end
+    return M.inGroup == true or M.instanceGroup == true
+end
+function IsInRaid(category)
+    assert(category == LE_PARTY_CATEGORY_HOME, "IsInRaid: which group")
+    return M.inRaid == true
+end
+function IsInInstance() return M.inInstance == true, M.inInstance and "party" or "none" end
+-- What the addon writes in chat: "PARTY: text".
+local CHAT_TYPES = { SAY = true, PARTY = true, RAID = true, INSTANCE_CHAT = true }
+C_ChatInfo = {
+    SendChatMessage = function(message, chatType)
+        assert(type(message) == "string" and CHAT_TYPES[chatType], "bad SendChatMessage")
+        M.chat[#M.chat + 1] = chatType .. ": " .. message
+    end,
+}
 -- A unit made with isPlayer or isPet is the player or the pet under another name.
 function UnitIsUnit(a, b)
     if a == b then return true end

@@ -185,6 +185,51 @@ end
 ns = NewSession()
 NoErrors("during login")
 eq(ns.db.iconSize, 37, "defaults loaded: a totem's size")
+-- Every sound and every chat is off by default (the user, 2026-12-07).
+local ROWS = { "immolation", "explosive", "freezing", "frost", "flare" }
+local function AllOff(store)
+    for _, row in ipairs(ROWS) do
+        for moment, value in pairs(ns.db[store][row]) do
+            if value ~= "none" then
+                return row .. "." .. moment .. " = " .. value
+            end
+        end
+    end
+    return "all none"
+end
+-- A row's moments in a store, in the order of ns.MOMENTS.
+local function Moments(store, row)
+    local list = {}
+    for _, moment in ipairs(ns.MOMENTS) do
+        if ns.db[store][row][moment] then
+            list[#list + 1] = moment
+        end
+    end
+    return table.concat(list, " ")
+end
+eq(AllOff("sounds"), "all none", "every sound is off by default")
+eq(AllOff("chats"), "all none", "and every chat")
+eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "true true",
+    "every trap the same, by default (the user, 2026-12-07)")
+-- The tests choose each trap's own sounds and chats, until the pages'.
+ns.db.sameSounds, ns.db.sameChats = false, false
+eq(Moments("chats", "freezing"), "placed warn expired sprung early soon ended",
+    "Freezing Trap has every moment")
+eq(Moments("chats", "frost"), "placed warn expired sprung soon ended", "Frost Trap's ice cannot end early")
+eq(Moments("chats", "flare"), "placed warn expired", "Flare has its cast, its warning and its end")
+eq(Moments("sounds", "immolation"), "warn expired sprung early soon ended", "a trap put down has no sound")
+eq(Moments("sounds", "flare"), "warn expired", "nor a Flare cast")
+-- The scenarios below hear the sounds the addon had by default up to 0.4.0.
+local function OldSounds()
+    for _, key in ipairs({ "immolation", "explosive", "freezing", "frost" }) do
+        local sounds = ns.db.sounds[key]
+        sounds.warn, sounds.ended = "raidWarning", "alarm3"
+        if sounds.early then
+            sounds.early = "alarm3"
+        end
+    end
+end
+OldSounds()
 check(M.mainCategory and M.mainCategory.name == "Hunter Trap Timer", "settings category registered")
 check(M.addonCategory == M.mainCategory, "registered as addon category")
 eq(SLASH_HUNTERTRAPTIMER1, "/htt", "slash command")
@@ -472,9 +517,7 @@ M.Advance(61)
 local ICE, FIRE = "0.5,0.8,1", "1,0.55,0.2"
 local BREAK = SOUNDKIT.ALARM_CLOCK_WARNING_3
 ns.db.showEffects = true
-for key, sounds in pairs(ns.db.sounds) do
-    sounds.ended = ns.DEFAULT_SOUNDS[key].ended
-end
+OldSounds()
 -- The client sends the hunter's combat text only once its unit is set, which
 -- Blizzard's combat text does only when "Show combat text" is on (/htt probe,
 -- 2026-11-18): the addon sets it, and leaves Blizzard's "vehicle" alone.
@@ -555,12 +598,66 @@ M.Spring(14311)
 M.Advance(0.5)
 eq(IconText("frost"), 19, "rank 3 freezes for 20 seconds")
 eq(Icon("frost").texture.path, "icon:14309", "with its rank's icon")
-M.Advance(19.375)
-check(M.Visible(Icon("frost")), "until its time is up")
+M.Advance(18.375)
+eq(IconText("frost"), 1, "until its time is up")
 before = #M.sounds
 M.Advance(0.25)
+eq(IconText("frost"), 0, "its last second shows 0")
+eq(#M.sounds, before + 1, "and its end's sound comes with the 0 (the user, 2026-12-07)")
+M.Advance(1)
 check(not M.Visible(Icon("frost")), "then the enemy broke free")
-eq(#M.sounds, before + 1, "with its sound")
+eq(#M.sounds, before + 1, "its end told once")
+-- A freeze that takes hold tells at once that the trap sprang (the user,
+-- 2026-12-07: with the trap's springing).
+ns.db.sounds.freezing.sprung, ns.db.sounds.immolation.sprung = "bossEmote", "bossEmote"
+M.Cast(1499)
+M.Advance(2)
+before = #M.sounds
+M.Spring(1499)
+M.Advance(0.125)
+eq(#M.sounds, before + 1, "a freeze taking hold, the trap's springing is heard at once")
+eq(M.sounds[#M.sounds], SOUNDKIT.RAID_BOSS_EMOTE_WARNING, "its sound")
+Slash("clear")
+-- Without that sign, the cooldown event waits for a new cast to show.
+M.Cast(1499)
+M.Advance(2)
+before = #M.sounds
+M.Spring(1499, { aura = false, hold = false })
+M.Advance(0.125)
+eq(#M.sounds, before, "a freeze that took no hold waits")
+M.Advance(0.375)
+eq(#M.sounds, before + 1, "then springs")
+Slash("clear")
+M.Cast(13795)
+M.Advance(2)
+before = #M.sounds
+M.CombatText("SPELL_AURA_START")
+M.Spring(13795)
+M.Advance(0.125)
+eq(#M.sounds, before, "so does any other trap, a buff of the hunter's starting with it")
+M.Advance(0.375)
+eq(#M.sounds, before + 1, "and springs")
+ns.db.sounds.freezing.sprung, ns.db.sounds.immolation.sprung = "none", "none"
+Slash("clear")
+-- A new cast's global cooldown is still told apart, its UNIT_SPELLCAST_SENT
+-- 0.3 seconds after (a second Freezing Trap on the first sounded its
+-- springing with less waiting, in game, 2026-12-07).
+M.Cast(1499)
+M.Advance(31)
+local armed = ns.Traps.armed.frost
+M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
+M.Advance(0.3125)
+M.Fire("UNIT_SPELLCAST_SENT", "player", "", "Cast-1", 1499)
+M.Fire("UNIT_SPELLCAST_FAILED", "player", "Cast-1", 1499)
+M.Advance(0.5)
+eq(ns.Traps.armed.frost, armed, "a new cast's global cooldown, its cast sent 0.3 seconds after, is not its going")
+M.Fire("UNIT_SPELLCAST_SENT", "player", "", "Cast-2", 1499)
+M.Fire("UNIT_SPELLCAST_FAILED", "player", "Cast-2", 1499)
+M.Advance(0.25)
+M.Fire("SPELL_UPDATE_COOLDOWN", 1499)
+M.Advance(0.5)
+eq(ns.Traps.armed.frost, armed, "nor one that comes just after a cast of its school was sent")
+Slash("clear")
 M.Cast(99001)
 M.Advance(2)
 M.Spring(99001)
@@ -832,28 +929,276 @@ ns.db.showEffects = true
 Slash("clear")
 -- Its sounds, chosen on the Sounds page: one as its warning starts (with the
 -- traps' seconds left), one as it runs out. Its warning is the sound only.
-ns.db.sounds.flare.warn, ns.db.sounds.flare.ended = "toast", "alarm1"
+ns.db.sounds.flare.warn, ns.db.sounds.flare.expired = "toast", "alarm1"
 before = #M.sounds
 M.Cast(1543)
-M.Advance(19.875)
-eq(#M.sounds, before, "no warning with more than 10 seconds left")
+M.Advance(18.875)
+eq(#M.sounds, before, "no warning while its icon shows more than 10 seconds")
 M.Advance(0.25)
-eq(#M.sounds, before + 1, "with 10 seconds left, its warning's sound")
+eq(IconText("flare"), 10, "its icon shows 10, its seconds rounded down")
+eq(#M.sounds, before + 1, "and its warning's sound comes with it (the user, 2026-12-07)")
 eq(M.sounds[#M.sounds], SOUNDKIT.UI_BNET_TOAST, "the one chosen")
 eq(IconColor("flare"), LIGHT, "its seconds do not turn red")
 check(not Icon("flare").flash:IsPlaying(), "nor does its icon flash")
+M.Advance(1)
 M.Advance(5)
 eq(#M.sounds, before + 1, "the warning sounds once")
-M.Advance(5)
-eq(#M.sounds, before + 2, "as it runs out, its end's sound")
+M.Advance(3.75)
+eq(IconText("flare") .. " " .. (#M.sounds - before), "1 1", "its last but one second, nothing more")
+M.Advance(0.25)
+eq(IconText("flare") .. " " .. (#M.sounds - before), "0 2", "as it shows 0, its end's sound (the user, 2026-12-07)")
 eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_1, "the one chosen")
+M.Advance(1)
+check(not M.Visible(Icon("flare")), "its light then goes out")
+eq(#M.sounds, before + 2, "its end told once")
 ns.db.warnSeconds = 0
 M.Cast(1543)
 M.Advance(30.125)
 eq(#M.sounds, before + 3, "with the warning off, only its end sounds")
 ns.db.warnSeconds = 10
-ns.db.sounds.flare.warn, ns.db.sounds.flare.ended = "none", "none"
+ns.db.sounds.flare.warn, ns.db.sounds.flare.expired = "none", "none"
 NoErrors("with Flares")
+
+-- Each moment of a trap or a Flare plays its sound and is told in its chat,
+-- one at most; none by default (the user, 2026-12-07). The warnings come
+-- with the warning's seconds left.
+local function LastChat(back)
+    return M.chat[#M.chat - (back or 0)]
+end
+local chats, sounds = ns.db.chats, ns.db.sounds
+local said = #M.chat
+M.Cast(1499)
+eq(#M.chat, said, "with no chat chosen, nothing is written")
+Slash("clear")
+-- A group's chat chosen goes, out of that group, to the next one the hunter
+-- is in: /instance, then /raid, then /party; in none, nothing is written, in a
+-- dungeon as outside (the user, 2026-12-07).
+local function PlacedIn(chat)
+    chats.freezing.placed = chat
+    local before = #M.chat
+    M.Cast(1499)
+    Slash("clear")
+    chats.freezing.placed = "none"
+    eq(#M.chat - before <= 1, true, "once at most")
+    return #M.chat > before and LastChat():match("^[^:]*") or "nothing"
+end
+local function Groups()
+    return PlacedIn("party") .. " " .. PlacedIn("raid") .. " " .. PlacedIn("instance")
+end
+eq(Groups(), "nothing nothing nothing", "alone, no group's chat gets anything")
+M.inInstance = true
+eq(Groups(), "nothing nothing nothing", "alone in a dungeon either")
+eq(PlacedIn("say"), "SAY", "Say, chosen, does there")
+M.inInstance = false
+eq(PlacedIn("say"), "nothing", "but not outside")
+M.inGroup = true
+eq(Groups(), "PARTY PARTY PARTY", "in a party, Raid and Instance go to Party")
+eq(PlacedIn("say"), "nothing", "Say goes nowhere else")
+M.inRaid = true
+eq(Groups(), "PARTY RAID RAID", "in a raid, Party stays, Instance goes to Raid")
+M.instanceGroup = true
+eq(Groups(), "PARTY RAID INSTANCE_CHAT", "in an instance group too, each in its own")
+M.inGroup, M.inRaid = false, false
+eq(Groups(), "nothing nothing INSTANCE_CHAT", "in an instance group alone, Party and Raid get nothing")
+M.instanceGroup = false
+eq(PlacedIn("none"), "nothing", "and None, nothing")
+M.inGroup = true
+said = #M.chat
+chats.freezing.placed = "party"
+M.Cast(1499)
+eq(LastChat(), "PARTY: Freezing Trap placed", "a trap put down")
+eq(#M.chat, said + 1, "once")
+chats.freezing.placed = "none"
+-- The trap down about to run out, and running out.
+chats.freezing.warn, chats.freezing.expired = "raid", "say"
+sounds.freezing.expired = "readyCheck"
+M.Advance(50.125)
+eq(LastChat(), "PARTY: Freezing Trap is about to expire", "the warning, Raid chosen, in Party out of a raid")
+Slash("clear")
+M.inRaid = true
+M.Cast(1499)
+M.Advance(50.125)
+eq(LastChat(), "RAID: Freezing Trap is about to expire", "in a raid, in Raid")
+eq(M.sounds[#M.sounds], SOUNDKIT.RAID_WARNING, "with its sound")
+M.Advance(10)
+eq(Key("frost"), nil, "the trap ran out")
+eq(M.sounds[#M.sounds], SOUNDKIT.READY_CHECK, "its running out has a sound of its own")
+eq(#M.chat, said + 3, "but /say, outside dungeons, raids and battlegrounds, gets nothing")
+M.inInstance = true
+M.Cast(1499)
+M.Advance(60.125)
+eq(LastChat(), "SAY: Freezing Trap has expired", "inside, /say gets its running out")
+eq(LastChat(1), "RAID: Freezing Trap is about to expire", "after its warning")
+chats.freezing.warn, chats.freezing.expired, sounds.freezing.expired = "none", "none", "none"
+-- The trap springing, its freeze about to end, and ending early or on time.
+chats.freezing.sprung, chats.freezing.soon, chats.freezing.early, chats.freezing.ended =
+    "instance", "party", "party", "raid"
+sounds.freezing.sprung, sounds.freezing.soon = "bossEmote", "alarm1"
+said = #M.chat
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+eq(LastChat(1), "RAID: Freezing Trap has been triggered", "the trap springing, Instance chosen, in Raid out of an instance group")
+eq(M.sounds[#M.sounds - 1], SOUNDKIT.RAID_BOSS_EMOTE_WARNING, "springing has a sound of its own")
+eq(LastChat(), "PARTY: Freezing Trap Effect is about to end",
+    "and the freeze of 10 seconds, within the warning's 10, is about to end at once")
+eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_1, "with a sound of its own")
+M.Advance(3)
+M.AuraFades()
+eq(LastChat(), "PARTY: Freezing Trap has been dispelled", "the enemy breaking free, a sudden end")
+eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_3, "with its sound")
+M.instanceGroup = true
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+eq(LastChat(1), "INSTANCE_CHAT: Freezing Trap has been triggered", "in an instance group, its chat")
+M.Advance(10)
+eq(LastChat(), "RAID: Freezing Trap Effect has ended", "the freeze running its time out, its end")
+eq(#M.chat, said + 6, "each moment told once")
+-- An effect a chat tells is kept, with the effects hidden and no sound.
+ns.db.showEffects = false
+for moment in pairs(sounds.freezing) do
+    sounds.freezing[moment] = "none"
+end
+chats.freezing.sprung, chats.freezing.soon, chats.freezing.early = "none", "none", "none"
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+check(not M.Visible(Icon("frost")), "the freeze does not show")
+M.Advance(10)
+eq(LastChat(), "RAID: Freezing Trap Effect has ended", "but its end is told")
+chats.freezing.ended, chats.freezing.soon = "none", "party"
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+eq(LastChat(), "PARTY: Freezing Trap Effect is about to end", "and so is its end coming")
+M.Advance(10)
+ns.db.showEffects = true
+chats.freezing.soon = "none"
+-- A trap whose cooldown event comes in its last moment ran out.
+chats.freezing.expired = "party"
+M.Cast(1499)
+M.Advance(59)
+M.Spring(1499, { aura = false, hold = false })
+M.Advance(0.5)
+eq(Key("frost"), nil, "a trap gone in its last moment")
+eq(LastChat(), "PARTY: Freezing Trap has expired", "ran out")
+chats.freezing.expired = "none"
+OldSounds()
+-- A Flare cast, about to go out, and gone out.
+chats.flare.placed, chats.flare.warn, chats.flare.expired = "party", "raid", "instance"
+M.Cast(1543)
+eq(LastChat(), "PARTY: Flare launched", "a Flare cast")
+M.Advance(20.125)
+eq(LastChat(), "RAID: Flare is about to expire", "its light about to go out")
+M.Advance(10)
+eq(LastChat(), "INSTANCE_CHAT: Flare has expired", "and gone out")
+chats.flare.placed, chats.flare.warn, chats.flare.expired = "none", "none", "none"
+-- The test traps are not told.
+chats.immolation.warn, chats.immolation.expired = "party", "party"
+said = #M.chat
+Slash("test")
+M.Advance(21)
+eq(#M.chat, said, "the test traps are told in no chat")
+chats.immolation.warn, chats.immolation.expired = "none", "none"
+-- With its box beside it ticked, a warning's sound (about to expire,
+-- effect about to end) plays again every second till the time is up, its
+-- chat once; each row its own (the user, 2026-12-07).
+local function RepeatsOn()
+    local on = {}
+    for row, moments in pairs(ns.db.repeats) do
+        for moment, value in pairs(moments) do
+            if value then
+                on[#on + 1] = row .. "." .. moment
+            end
+        end
+    end
+    return #on == 0 and "none" or table.concat(on, " ")
+end
+eq(RepeatsOn(), "none", "no warning repeats by default")
+local function RepeatMoments(row)
+    local list = {}
+    for _, moment in ipairs(ns.MOMENTS) do
+        if ns.db.repeats[row][moment] ~= nil then
+            list[#list + 1] = moment
+        end
+    end
+    return table.concat(list, " ")
+end
+eq(RepeatMoments("freezing") .. ", " .. RepeatMoments("frost") .. ", " .. RepeatMoments("flare"),
+    "warn soon, warn soon, warn", "only the warnings can, Flare's light about to go out")
+ns.db.repeats.freezing.warn, ns.db.repeats.freezing.soon, ns.db.repeats.flare.warn = true, true, true
+chats.freezing.warn = "party"
+M.inGroup = true
+Slash("clear")
+said, before = #M.chat, #M.sounds
+M.Cast(1499)
+M.Advance(50.125)
+eq(#M.sounds, before + 1, "the warning sounds")
+M.Advance(1)
+eq(#M.sounds, before + 2, "and again a second later")
+eq(M.sounds[#M.sounds], SOUNDKIT.RAID_WARNING, "the same sound")
+M.Advance(8)
+eq(#M.sounds, before + 10, "once a second, through its 10 seconds")
+M.Advance(1)
+eq(Key("frost"), nil, "till the trap runs out")
+eq(#M.sounds, before + 10, "not as it runs out")
+eq(#M.chat, said + 1, "its chat told once")
+chats.freezing.warn = "none"
+sounds.freezing.soon = "alarm1"
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+local first = #M.sounds
+eq(M.sounds[first], SOUNDKIT.ALARM_CLOCK_WARNING_1, "a freeze of 10 seconds is about to end at once")
+M.Advance(3)
+eq(#M.sounds, first + 3, "its sound every second")
+eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_1, "the same")
+M.AuraFades()
+local broken = #M.sounds
+M.Advance(3)
+eq(#M.sounds, broken, "no more once the enemy breaks free")
+sounds.freezing.soon = "none"
+Slash("clear")
+before = #M.sounds
+M.Cast(13809)
+M.Advance(50.125)
+eq(#M.sounds, before + 1, "Frost Trap's warning sounds")
+M.Advance(5)
+eq(#M.sounds, before + 1, "once: its own box is not ticked")
+Slash("clear")
+sounds.flare.warn = "toast"
+before = #M.sounds
+M.Cast(1543)
+M.Advance(19.125)
+eq(#M.sounds, before + 1, "Flare's light about to go out")
+M.Advance(9)
+eq(#M.sounds, before + 10, "every second")
+M.Advance(1)
+eq(#M.sounds, before + 10, "till it goes out, not with the 0 its icon shows last")
+M.Advance(1)
+-- With the warning at 5, the first sound as the icon shows 5, then 4, 3, 2
+-- and 1: as many as the warning's seconds (the user, 2026-12-07).
+ns.db.warnSeconds = 5
+before = #M.sounds
+M.Cast(1543)
+M.Advance(23.875)
+eq(IconText("flare") .. " " .. (#M.sounds - before), "6 0", "silent while its icon shows 6")
+M.Advance(0.25)
+eq(IconText("flare") .. " " .. (#M.sounds - before), "5 1", "its first sound with the 5")
+M.Advance(5)
+eq(#M.sounds - before, 5, "then with the 4, 3, 2 and 1")
+M.Advance(1)
+ns.db.warnSeconds = 10
+sounds.flare.warn = "none"
+ns.db.repeats.freezing.warn, ns.db.repeats.freezing.soon, ns.db.repeats.flare.warn = false, false, false
+M.inGroup, M.inRaid, M.instanceGroup, M.inInstance = false, false, false, false
+NoErrors("telling the chats")
 
 -- With no enemy seen, it lasts until you leave combat, or its time is up.
 M.Cast(13795)
@@ -1073,8 +1418,13 @@ check(not fireIcon.mouseClick and fireIcon.mouseMotion and not frostIcon.mouseCl
 check(not HunterTrapTimerFrame.mouseClick and not HunterTrapTimerFrame.mouseMotion and not HunterTrapTimerFrame.mouse,
     "the frame they hang from never takes the mouse")
 
-local boxes, sliders = Frames("CheckButton", "UICheckButtonTemplate"), Frames("Slider")
-eq(#boxes, 3, "three checkboxes")
+local boxes, sliders = {}, Frames("Slider")
+for _, f in ipairs(Frames("CheckButton", "UICheckButtonTemplate")) do
+    if f.parent == M.mainCategory.frame then
+        boxes[#boxes + 1] = f
+    end
+end
+eq(#boxes, 3, "three checkboxes on the main page")
 eq(boxes[3].Text.textValue, "Show how long its effect lasts", "the effects' checkbox")
 boxes[3]:SetChecked(false)
 boxes[3]:Click()
@@ -1083,56 +1433,361 @@ boxes[3]:SetChecked(true)
 boxes[3]:Click()
 eq(ns.db.showEffects, true, "and turns it back on")
 
--- The sounds page, under the options: each trap's two sounds.
-eq(#M.subcategories, 1, "the options have a page under them")
+-- The sounds page, under the options: a sound for each moment.
+eq(#M.subcategories, 2, "the options have two pages under them")
 local soundsPage = M.subcategories[1]
 eq(soundsPage.name, "Sounds", "for the sounds")
-local dropdowns = {}
-for _, f in ipairs(Frames("DropdownButton", "WowStyle1DropdownTemplate")) do
-    if f.parent == soundsPage.frame then
-        dropdowns[#dropdowns + 1] = f
+-- A page's two sets of tables: a row for each trap, or one for them all.
+local function Tables(page)
+    local list = {}
+    for _, f in ipairs(Frames("Frame")) do
+        if f.parent == page.frame then
+            list[#list + 1] = f
+        end
+    end
+    return list
+end
+-- The dropdowns of a set of tables.
+local function Dropdowns(tables)
+    local list = {}
+    for _, f in ipairs(Frames("DropdownButton", "WowStyle1DropdownTemplate")) do
+        if f.parent == tables then
+            list[#list + 1] = f
+        end
+    end
+    return list
+end
+-- The page's radio button showing text.
+local function PageRadio(page, text)
+    for _, f in ipairs(Frames("CheckButton", "UIRadioButtonTemplate")) do
+        if f.parent == page.frame and f.text.textValue == text then
+            return f
+        end
     end
 end
-eq(#dropdowns, 12, "two dropdowns for each of the four traps and Flare, and a third for the freeze's and the burn's early end")
-local rowNames = {}
-for _, region in ipairs(soundsPage.frame.regions) do
-    if region.kind == "FontString" and region.points and region.points[1][2] == 20 then
-        rowNames[#rowNames + 1] = region.textValue
+local soundTables = Tables(soundsPage)
+eq(#soundTables, 2, "two sets of tables")
+local dropdowns = Dropdowns(soundTables[1])
+eq(#dropdowns, 24, "a dropdown for each moment of each trap and of Flare, but the trap put down")
+-- The rows' names, the columns' titles, and where the dropdowns sit.
+local function Texts(tables, x)
+    local texts = {}
+    for _, region in ipairs(tables.regions) do
+        if region.kind == "FontString" and region.points and region.points[1][2] == x then
+            texts[#texts + 1] = region.textValue
+        end
     end
+    return table.concat(texts, ", ")
 end
-eq(table.concat(rowNames, ", "), "Immolation Trap, Explosive Trap, Freezing Trap, Frost Trap, Flare",
-    "the traps by school, then Flare, by the client's names")
--- The rows go Immolation, Explosive, Freezing, Frost; each the warning's,
--- then its effect's running out, then, for Immolation and Freezing Trap,
--- its early end.
-local immolationWarn, freezingWarn, freezingEnded = dropdowns[1], dropdowns[6], dropdowns[7]
-eq(immolationWarn.selectedText, "Raid warning", "a warning sounds the raid warning by default")
-eq(freezingEnded.selectedText, "Alarm clock 3", "an effect's end the third alarm clock")
-eq(dropdowns[2].selectedText, "Alarm clock 3", "every trap's")
-eq(dropdowns[3].selectedText .. ", " .. dropdowns[8].selectedText, "Alarm clock 3, Alarm clock 3",
-    "and an early end too")
-local xs = {}
-for _, dropdown in ipairs(dropdowns) do
-    xs[#xs + 1] = dropdown.points[1][2]
+local function Places(list, field)
+    local places = {}
+    for _, dropdown in ipairs(list) do
+        places[#places + 1] = dropdown.points[1][field]
+    end
+    return table.concat(places, " ")
 end
-eq(table.concat(xs, " "), "190 345 500 190 345 190 345 500 190 345 190 345",
-    "in three columns, the third only for Immolation and Freezing Trap")
-eq(dropdowns[11].selectedText .. ", " .. dropdowns[12].selectedText, "None, None", "Flare's are silent by default")
-M.Pick(dropdowns[12], "Whisper")
-eq(ns.db.sounds.flare.ended, "whisper", "Flare's end has its own dropdown")
-M.Pick(dropdowns[11], "Notification")
+eq(Texts(soundTables[1], 20), "Immolation Trap, Explosive Trap, Freezing Trap, Frost Trap, Flare, Immolation Trap,"
+    .. " Explosive Trap, Freezing Trap, Frost Trap", "two tables: the traps by school then Flare, then the traps")
+eq(Texts(soundTables[1], 194) .. " / " .. Texts(soundTables[1], 349) .. " / " .. Texts(soundTables[1], 504),
+    "About to expire, Dispelled / Expired, Effect about to end / Triggered, Effect ended", "a column for each moment")
+eq(Places(dropdowns, 2), "190 345 500 190 345 500 190 345 500 190 345 500 190 345"
+    .. " 190 345 500 345 500 190 345 500 345 500", "Flare has no springing, only two traps end early")
+eq(Places(dropdowns, 3), "-40 -40 -40 -74 -74 -74 -108 -108 -108 -142 -142 -142 -176 -176"
+    .. " -268 -268 -268 -302 -302 -336 -336 -336 -370 -370", "the second table below the first")
+-- Beside each warning's sound, its repeat box (the user, 2026-12-07).
+local function RepeatBoxes(tables)
+    local list = {}
+    for _, f in ipairs(Frames("CheckButton", "UICheckButtonTemplate")) do
+        if f.parent == tables then
+            list[#list + 1] = f
+        end
+    end
+    return list
+end
+local repeatBoxes = RepeatBoxes(soundTables[1])
+eq(#repeatBoxes, 9, "a repeat box beside each about to expire and each effect about to end")
+eq(#RepeatBoxes(soundTables[2]), 3, "and in the one row's tables, Flare's apart")
+eq(dropdowns[1].w .. " " .. dropdowns[2].w, "119 145", "its dropdown narrower, to make room")
+eq(repeatBoxes[1].points[1][2] .. " " .. repeatBoxes[1].points[1][3], "311 -41", "at the end of its column")
+eq(repeatBoxes[6].points[1][2] .. " " .. repeatBoxes[6].points[1][3], "466 -269", "the effect's in the middle one")
+repeatBoxes[1].scripts.OnEnter(repeatBoxes[1])
+eq(GameTooltip.lines[1] .. ": " .. GameTooltip.lines[2], "Repeat every second: The sound plays again with each new"
+    .. " second the icon shows, down to 1.", "its tooltip")
+repeatBoxes[1].scripts.OnLeave(repeatBoxes[1])
+repeatBoxes[3]:SetChecked(true)
+repeatBoxes[3]:Click()
+eq(RepeatsOn(), "freezing.warn", "each row its own: Freezing Trap's")
+repeatBoxes[3]:SetChecked(false)
+repeatBoxes[3]:Click()
+eq(RepeatsOn(), "none", "and off again")
+-- Above the tables, each trap its own row or one for them all, Flare
+-- always apart (the user, 2026-12-07); their tables below that choice.
+local traps = PageRadio(soundsPage, "Individually")
+local allSame = PageRadio(soundsPage, "All the same")
+check(traps.checked, "each trap its own sounds, as the tests chose")
+check(not allSame.checked, "not all the same")
+eq(allSame.points[1][2].textValue, "Traps", "All the same first, after the choice's label (the user, 2026-12-07)")
+eq(traps.points[1][2], allSame.text, "Individually after it")
+local label = allSame.points[1][2].points[1]
+eq(label[2].textValue .. " " .. label[3] .. " " .. label[5],
+    "A sound for each moment of each trap and of Flare, none by default. The warnings come as many seconds before as"
+    .. " the main page says. Choosing a sound plays it. BOTTOMLEFT -14", "which is below the page's text, however long")
+eq(soundTables[1].points[1][2], allSame.points[1][2], "the tables below it")
+check(soundTables[1].shown and not soundTables[2].shown, "a row for each trap shows, the other tables hide")
+local sameDropdowns = Dropdowns(soundTables[2])
+eq(Texts(soundTables[2], 20), "All traps, Flare, All traps", "the other tables: one row for every trap, Flare apart")
+eq(#sameDropdowns, 8, "with every moment of a trap, and Flare's")
+-- All the same, losing what was chosen for a trap, asks first (the user,
+-- 2026-12-07).
+local freezingOwn = ns.db.sounds.freezing.ended
+check(ns.EachDiffers("sounds"), "the tests chose sounds for each trap")
+allSame:Click()
+local dialog = soundsPage.frame.confirm
+check(dialog ~= nil and dialog.shown, "choosing All the same asks first")
+eq(dialog.Text.textValue, "Every trap will have the sounds of the All traps row, and the sounds you chose for each"
+    .. " trap will be lost.", "warning that they will be lost")
+eq(dialog.Accept.textValue .. " " .. dialog.Cancel.textValue, "Accept Cancel", "with Accept and Cancel")
+eq(dialog.strata, "FULLSCREEN_DIALOG", "over the options")
+eq(ns.db.sameSounds, false, "nothing changes yet")
+check(traps.checked and not allSame.checked, "the choice still shows Individually")
+dialog.Cancel:Click()
+check(not dialog.shown, "Cancel closes it")
+eq(tostring(ns.db.sameSounds) .. " " .. ns.db.sounds.freezing.ended, "false " .. freezingOwn,
+    "keeping each trap its own sounds")
+allSame:Click()
+soundsPage.frame.scripts.OnHide(soundsPage.frame)
+check(not dialog.shown, "leaving the page closes it unanswered")
+eq(ns.db.sameSounds, false, "changing nothing")
+allSame:Click()
+dialog.Accept:Click()
+check(not dialog.shown, "Accept closes it")
+eq(ns.db.sameSounds, true, "choosing All the same sets it")
+check(not ns.EachDiffers("sounds"), "and gives every trap the one row's sounds")
+eq(ns.db.sounds.frost.early, nil, "but for moments a trap has not")
+PageRadio(soundsPage, "Individually"):Click()
+eq(ns.db.sameSounds, false, "Individually")
+repeatBoxes[8]:SetChecked(true)
+repeatBoxes[8]:Click()
+check(ns.EachDiffers("sounds"), "a trap's own repeat would be lost too")
+allSame:Click()
+check(dialog.shown, "so it asks")
+dialog.Accept:Click()
+eq(RepeatsOn(), "none", "and takes the one row's repeats")
+local sameRepeats = RepeatBoxes(soundTables[2])
+sameRepeats[1]:SetChecked(true)
+sameRepeats[1]:Click()
+eq(tostring(ns.db.repeats.immolation.warn) .. " " .. tostring(ns.db.repeats.frost.warn) .. " "
+    .. tostring(ns.db.repeats.flare.warn), "true true false", "the one row's repeat sets every trap's, not Flare's")
+sameRepeats[1]:SetChecked(false)
+sameRepeats[1]:Click()
+eq(RepeatsOn(), "none", "and off again")
+PageRadio(soundsPage, "Individually"):Click()
+allSame:Click()
+check(not dialog.shown, "back to All the same with nothing to lose, it does not ask")
+eq(ns.db.sameSounds, true, "and goes through")
+check(PageRadio(soundsPage, "All the same").checked and not traps.checked, "and the choice shows it")
+check(not soundTables[1].shown and soundTables[2].shown, "its tables show instead")
+check(PageRadio(M.subcategories[2], "Individually").checked, "the chats keep theirs")
+-- In order: all traps, Flare (about to expire, expired, sprung); then all
+-- traps (sudden end, effect about to end, effect ended).
+Slash("clear")
+M.Pick(sameDropdowns[1], "Boss whisper")
+eq(ns.db.sounds.traps.warn, "bossWhisper", "the one row has sounds of its own")
+eq(ns.db.sounds.immolation.warn .. " " .. ns.db.sounds.frost.warn, "bossWhisper bossWhisper",
+    "and sets every trap's own, in step (the user, 2026-12-07)")
+check(ns.db.sounds.flare.warn ~= "bossWhisper", "but not Flare's")
+before = #M.sounds
+M.Cast(13795)
+M.Advance(50.125)
+eq(#M.sounds, before + 1, "every trap plays the one row's sound")
+eq(M.sounds[#M.sounds], SOUNDKIT.UI_RAID_BOSS_WHISPER_WARNING, "that one")
+Slash("clear")
+M.Pick(sameDropdowns[4], "Whisper")
+eq(ns.db.sounds.flare.warn, "whisper", "Flare keeps its own")
+before = #M.sounds
+M.Cast(1543)
+M.Advance(20.125)
+eq(#M.sounds, before + 1, "and plays it")
+eq(M.sounds[#M.sounds], SOUNDKIT.TELL_MESSAGE, "that one")
+M.Advance(10)
+M.Pick(sameDropdowns[1], "None")
+M.Pick(sameDropdowns[4], "None")
+-- An effect the one row's sound alone keeps, with the effects hidden (and
+-- the trap's own row silent).
+local trapSounds = ns.db.sounds.freezing
+ns.db.sounds.freezing = { warn = "none", expired = "none", sprung = "none", early = "none", soon = "none",
+    ended = "none" }
+ns.db.showEffects = false
+M.Pick(sameDropdowns[8], "Ready check")
+eq(ns.db.sounds.traps.ended, "readyCheck", "the effect ended, last")
+eq(ns.db.sounds.freezing.ended, "readyCheck", "in step")
+ns.db.sounds.freezing.ended = "none" -- out of step, as nothing should leave it
+before = #M.sounds
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+M.Advance(10)
+eq(#M.sounds, before + 1, "an effect the one row's sound alone keeps is heard ending")
+eq(M.sounds[#M.sounds], SOUNDKIT.READY_CHECK, "with that sound")
+M.Pick(sameDropdowns[8], "None")
+ns.db.showEffects = true
+ns.db.sounds.freezing = trapSounds
+PageRadio(soundsPage, "Individually"):Click()
+eq(ns.db.sameSounds, false, "Individually gives each trap its own again")
+check(soundTables[1].shown and not soundTables[2].shown, "with their tables")
+OldSounds()
+ns.Options.Refresh()
+-- In order: Immolation, Explosive, Freezing, Frost, Flare (about to expire,
+-- expired, sprung); then Immolation, Explosive, Freezing, Frost (sudden end,
+-- effect about to end, effect ended).
+local immolationWarn, freezingWarn, freezingEnded = dropdowns[1], dropdowns[7], dropdowns[22]
+eq(immolationWarn.selectedText, "Raid warning", "each dropdown shows its sound")
+eq(freezingEnded.selectedText, "Alarm clock 3", "an effect's end too")
+eq(dropdowns[15].selectedText .. ", " .. dropdowns[20].selectedText, "Alarm clock 3, Alarm clock 3",
+    "and a sudden end")
+eq(dropdowns[13].selectedText .. ", " .. dropdowns[14].selectedText, "None, None", "Flare's are silent by default")
+M.Pick(dropdowns[14], "Whisper")
+eq(ns.db.sounds.flare.expired, "whisper", "Flare's light going out has its own dropdown")
+M.Pick(dropdowns[13], "Notification")
 eq(ns.db.sounds.flare.warn, "toast", "and its warning")
-M.Pick(dropdowns[11], "None")
-M.Pick(dropdowns[12], "None")
-M.Pick(dropdowns[8], "Whisper")
-eq(ns.db.sounds.freezing.early, "whisper", "the early end's dropdown sets its sound")
-M.Pick(dropdowns[8], "Alarm clock 3")
+M.Pick(dropdowns[13], "None")
+M.Pick(dropdowns[14], "None")
+M.Pick(dropdowns[20], "Whisper")
+eq(ns.db.sounds.freezing.early, "whisper", "the sudden end's dropdown sets its sound")
+M.Pick(dropdowns[20], "Alarm clock 3")
+M.Pick(dropdowns[8], "Ready check")
+eq(ns.db.sounds.freezing.expired, "readyCheck", "and so do the new moments': a trap running out")
+M.Pick(dropdowns[9], "Boss emote")
+eq(ns.db.sounds.freezing.sprung, "bossEmote", "springing")
+M.Pick(dropdowns[21], "Alarm clock 1")
+eq(ns.db.sounds.freezing.soon, "alarm1", "and its effect about to end")
+M.Pick(dropdowns[8], "None")
+M.Pick(dropdowns[9], "None")
+M.Pick(dropdowns[21], "None")
+
+-- The chat page: one chat, or none, for each moment.
+local chatPage = M.subcategories[2]
+eq(chatPage.name, "Chat announcements", "and for the chats")
+local chatTables = Tables(chatPage)
+local chatDropdowns = Dropdowns(chatTables[1])
+eq(#chatDropdowns, 29, "a dropdown for each moment of each trap and of Flare")
+eq(Texts(chatTables[1], 194) .. " / " .. Texts(chatTables[1], 539), "Placed / launched, Dispelled / Triggered",
+    "the trap put down first")
+-- The chats too can be the same for every trap, Flare apart.
+check(chatTables[1].shown and not chatTables[2].shown, "a row for each trap, as the tests chose")
+local sameChats = Dropdowns(chatTables[2])
+eq(Texts(chatTables[2], 20), "All traps, Flare, All traps", "or one for them all")
+eq(#sameChats, 10, "with every moment of a trap, and Flare's")
+PageRadio(chatPage, "All the same"):Click()
+eq(ns.db.sameChats, true, "chosen")
+check(not chatTables[1].shown and chatTables[2].shown, "its tables show")
+M.inGroup = true
+said = #M.chat
+M.Pick(sameChats[1], "/party")
+eq(ns.db.chats.traps.placed, "party", "the one row has chats of its own")
+eq(ns.db.chats.immolation.placed .. " " .. ns.db.chats.frost.placed, "party party", "every trap's own in step")
+eq(ns.db.chats.flare.placed, "none", "not Flare's")
+M.Cast(1499)
+eq(LastChat(), "PARTY: Freezing Trap placed", "every trap is told in it")
+M.Cast(1543)
+eq(#M.chat, said + 1, "Flare keeps its own, none")
+Slash("clear")
+M.Pick(sameChats[1], "None")
+-- An effect the one row's chat tells is kept, with the effects hidden (and
+-- the trap's own row silent).
+local ownSounds = ns.db.sounds.freezing
+ns.db.sounds.freezing = { warn = "none", expired = "none", sprung = "none", early = "none", soon = "none",
+    ended = "none" }
+ns.db.showEffects = false
+M.Pick(sameChats[10], "/party")
+eq(ns.db.chats.traps.ended, "party", "the effect ended, last")
+eq(ns.db.chats.freezing.ended, "party", "in step")
+ns.db.chats.freezing.ended = "none" -- out of step, as nothing should leave it
+M.Cast(1499)
+M.Advance(2)
+M.Spring(1499)
+M.Advance(0.5)
+M.Advance(10)
+eq(LastChat(), "PARTY: Freezing Trap Effect has ended", "its end is told")
+M.Pick(sameChats[10], "None")
+ns.db.showEffects = true
+ns.db.sounds.freezing = ownSounds
+M.inGroup = false
+PageRadio(chatPage, "Individually"):Click()
+eq(ns.db.sameChats, false, "and each trap its own again")
+-- Each title explains its moment in a tooltip (the user, 2026-12-07).
+local function TitleTips(tables)
+    local tips = {}
+    for _, f in ipairs(Frames("Frame")) do
+        if f.parent == tables and f.scripts.OnEnter then
+            f.scripts.OnEnter(f)
+            eq(f.mouse, true, "a title's tooltip shows on the mouse over it")
+            eq(f.points[1][2].textValue, GameTooltip.lines[1], "over its title, which heads it")
+            eq(GameTooltip.anchor, "ANCHOR_TOPLEFT", "right above the title, not over the next one")
+            tips[#tips + 1] = GameTooltip.lines[1] .. ": " .. GameTooltip.lines[2]
+            f.scripts.OnLeave(f)
+        end
+    end
+    return tips
+end
+local tips = TitleTips(chatTables[1])
+eq(#tips, 7, "every title of the chat page")
+eq(tips[1], "Placed / launched: When you put the trap down, or cast Flare.", "the trap put down")
+eq(tips[2], "About to expire: When the trap, or Flare's light, is about to run out: as many seconds before as the"
+    .. " warning on the main page says. Never with the warning off.", "about to expire")
+eq(tips[3], "Expired: When the trap, or Flare's light, runs out of time.", "expired")
+eq(tips[4], "Triggered: When something steps on the trap and it springs.", "triggered")
+eq(tips[5], "Dispelled: When the trap's effect ends before its time: the frozen enemy breaks free, or the enemies it"
+    .. " burns die or you leave combat.", "dispelled")
+eq(tips[6], "Effect about to end: When the trap's effect is about to end: as many seconds before as the warning on"
+    .. " the main page says. Never with the warning off.", "the effect about to end")
+eq(tips[7], "Effect ended: When the trap's effect has lasted its whole time.", "and ended")
+eq(#TitleTips(soundTables[1]), 6, "and of the sounds page")
+eq(#TitleTips(chatTables[2]) + #TitleTips(soundTables[2]), 13, "with every trap the same too")
+check(not GameTooltip.shown, "the tooltip goes as the mouse leaves")
+eq(Places(chatDropdowns, 2), "190 305 420 535 190 305 420 535 190 305 420 535 190 305 420 535 190 305 420"
+    .. " 190 305 420 305 420 190 305 420 305 420", "in narrower columns")
+local chatNames = {}
+for _, entry in ipairs(chatDropdowns[1].menu) do
+    chatNames[#chatNames + 1] = entry.text
+end
+eq(table.concat(chatNames, ", "), "None, /say, /party, /raid, /instance",
+    "the chats to choose from, one at most, by their commands")
+eq(chatDropdowns[1].menu[2].tooltip, "Writes in /say only inside dungeons, raids and battlegrounds (a limitation"
+    .. " of the game itself).", "Say tells where it writes, and why")
+eq(chatDropdowns[1].menu[3].tooltip, nil, "the others need none")
+eq(chatDropdowns[9].selectedText, "None", "none by default")
+before = #M.sounds
+M.Pick(chatDropdowns[9], "/party")
+eq(ns.db.chats.freezing.placed, "party", "choosing a chat sets it")
+eq(chatDropdowns[9].selectedText, "/party", "the dropdown shows it")
+eq(#M.sounds, before, "and plays nothing")
+M.Pick(chatDropdowns[9], "/raid")
+eq(ns.db.chats.freezing.placed, "raid", "another one replaces it")
+M.Pick(chatDropdowns[9], "None")
 local names = {}
 for _, entry in ipairs(immolationWarn.menu) do
     names[#names + 1] = entry.text
 end
 eq(table.concat(names, ", "), "None, Raid warning, Boss emote, Boss whisper, Ready check, Alarm clock 1, Alarm clock 2,"
-    .. " Alarm clock 3, Whisper, Notification", "the sounds to choose from")
+    .. " Alarm clock 3, Whisper, Notification, Trap ready, Map ping, Quest complete, Quest complete (auto), World quest"
+    .. " complete, PvP warning, Battleground ready, Role check, Countdown, Countdown"
+    .. " end, GM chat, Epic loot, Legendary loot, Raid boss defeated", "the sounds to choose from")
+-- The sounds added for the user to hear in game (2026-12-07), each its own.
+for _, one in ipairs({ { "Trap ready", "UI_PET_BATTLES_TRAP_READY" }, { "Map ping", "MAP_PING" },
+    { "Quest complete", "IG_QUEST_LIST_COMPLETE" }, { "Quest complete (auto)", "UI_AUTO_QUEST_COMPLETE" },
+    { "World quest complete", "UI_WORLDQUEST_COMPLETE" }, { "PvP warning", "IG_PVP_UPDATE" },
+    { "Battleground ready", "PVP_THROUGH_QUEUE" }, { "Role check", "LFG_ROLE_CHECK" },
+    { "Countdown", "UI_COUNTDOWN_TIMER" }, { "Countdown end", "UI_COUNTDOWN_FINISHED" }, { "GM chat", "GM_CHAT_WARNING" },
+    { "Epic loot", "UI_EPICLOOT_TOAST" }, { "Legendary loot", "UI_LEGENDARY_LOOT_TOAST" },
+    { "Raid boss defeated", "UI_RAID_BOSS_DEFEATED" } }) do
+    before = #M.sounds
+    M.Pick(freezingWarn, one[1])
+    eq(#M.sounds, before + 1, one[1] .. " plays")
+    eq(M.sounds[#M.sounds], SOUNDKIT[one[2]], one[1] .. ", its own sound")
+    eq(freezingWarn.selectedText, one[1], one[1] .. " shows")
+end
 before = #M.sounds
 M.Pick(freezingWarn, "Alarm clock 3")
 eq(ns.db.sounds.freezing.warn, "alarm3", "choosing a sound sets it")
@@ -1191,15 +1846,13 @@ Button("Test"):Click()
 check(ns.Traps.armed.frost and ns.Traps.armed.frost.test and ns.Traps.armed.fire.test, "the Test button")
 M.Advance(21)
 
+ns.db.chats.flare.placed = "say"
 Slash("reset")
-eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.immolation.warn, "raidWarning raidWarning",
-    "/htt reset restores the defaults")
+eq(AllOff("sounds") .. ", " .. AllOff("chats"), "all none, all none", "/htt reset turns every sound and chat off")
 eq(ns.db.iconSize, 37, "including the size")
 eq(sliders[1].value, 37, "and the options show it")
-eq(freezingWarn.selectedText, "Raid warning", "the sounds too")
-ns.db.sounds.freezing.warn = "toast"
-eq(ns.DEFAULT_SOUNDS.freezing.warn, "raidWarning", "the defaults stay as they were")
-Slash("reset")
+eq(freezingWarn.selectedText, "None", "the sounds too")
+OldSounds()
 
 -- By default the icon is a totem's: round, in a ring, the seconds below it,
 -- under the player frame.
@@ -1494,27 +2147,72 @@ eq(ns.db.warnFlash, false, "good settings are kept")
 eq(ns.db.version, 3, "the version is set")
 ns = NewSession({ saved = { version = 3, sounds = { freezing = { warn = "alarm1", ended = "loud" }, frost = "x",
     explosive = { ended = 7 } } } })
-eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.freezing.ended, "alarm1 alarm3",
-    "a trap's good sound is kept, an unknown one replaced")
+eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.freezing.ended, "alarm1 none",
+    "a trap's good sound is kept, an unknown one is none")
 eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.explosive.ended .. " " .. ns.db.sounds.immolation.warn,
-    "raidWarning alarm3 raidWarning", "bad or missing traps get the defaults")
-eq(ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.ended, "none none",
-    "settings from before Flare had sounds leave them silent")
+    "none none none", "bad or missing traps get none")
+eq(ns.db.sounds.freezing.sprung .. " " .. ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.expired,
+    "none none none", "settings from before a moment had sounds leave it silent")
+-- Up to 0.4.0 a Flare's light going out was its "ended".
+ns = NewSession({ saved = { version = 3, sounds = { flare = { warn = "toast", ended = "whisper" } } } })
+eq(ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.expired, "toast whisper",
+    "a Flare's sounds are kept, its end as its light going out")
+eq(ns.db.sounds.flare.ended, nil, "under that name only")
+-- Saved chats: a known one is kept, an unknown one is none.
+ns = NewSession({ saved = { version = 3, chats = { freezing = { placed = "party", warn = "shout" },
+    flare = { sprung = "raid", expired = "instance" }, frost = 3 } } })
+eq(ns.db.chats.freezing.placed .. " " .. ns.db.chats.freezing.warn, "party none",
+    "a known chat is kept, an unknown one is none")
+eq(ns.db.chats.flare.expired, "instance", "of Flare too")
+eq(ns.db.chats.flare.sprung, nil, "but not a moment Flare does not have")
+eq(ns.db.chats.frost.placed, "none", "and a bad trap's chats are none")
 -- Before 0.3.1 one sound played at every end: an early end keeps it.
 ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "toast" }, immolation = { ended = "x" },
     frost = { ended = "whisper", early = "toast" } } } })
 eq(ns.db.sounds.freezing.early, "toast", "an early end keeps the sound chosen for the effect's end")
-eq(ns.db.sounds.immolation.early, "alarm3", "or the default, when that one is unknown")
+eq(ns.db.sounds.immolation.early, "none", "or none, when that one is unknown")
 eq(ns.db.sounds.frost.early, nil, "an effect on the ground has no early end")
 ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "toast", early = "whisper" } } } })
 eq(ns.db.sounds.freezing.early, "whisper", "a chosen early sound is kept")
 -- Up to version 2 one checkbox turned every warning's sound on or off.
 ns = NewSession({ saved = { version = 2, warnSound = false } })
 eq(ns.db.sounds.immolation.warn .. " " .. ns.db.sounds.frost.warn, "none none", "warnings without sound stay so")
-eq(ns.db.sounds.freezing.ended, "alarm3", "an effect's end still sounds")
+eq(ns.db.sounds.freezing.ended, "none", "an effect's end, which version 2 did not have, is silent")
 eq(ns.db.warnSound, nil, "the old setting is dropped")
 ns = NewSession({ saved = { version = 2, warnSound = true } })
 eq(ns.db.sounds.immolation.warn, "raidWarning", "warnings with sound keep the raid warning")
+eq(ns.db.sounds.flare.warn, "none", "but Flare, which came later, has none")
+eq(ns.db.sounds.traps.warn, "raidWarning", "and so does the row for every trap")
+ns = NewSession({ saved = { version = 3, sameSounds = "yes", sameChats = true,
+    sounds = { traps = { warn = "toast", early = "bogus" } }, chats = { traps = { placed = "raid" } } } })
+eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "false true", "every trap the same, saved")
+eq(ns.db.sounds.traps.warn .. " " .. ns.db.sounds.traps.early, "toast none", "the one row's sounds, saved")
+eq(ns.db.chats.traps.placed .. " " .. ns.db.chats.traps.ended, "raid none", "and its chats")
+ns = NewSession({ saved = { version = 3, sounds = { frost = { warn = "countdownEnd", expired = "trapReady" } } } })
+eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.frost.expired, "countdownEnd trapReady", "the new sounds, saved")
+eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "false true",
+    "sounds saved before every trap could have the same stay each trap's own, and keep playing")
+ns = NewSession({ saved = { version = 3, chats = { freezing = { placed = "party" } } } })
+eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "true false", "and so do chats")
+eq(ns.db.chats.freezing.placed, "party", "kept")
+ns = NewSession({ saved = { version = 2, warnSound = false } })
+eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "true true",
+    "but with none saved, all the same")
+ns = NewSession({ saved = { version = 3, sameSounds = true, sameChats = false,
+    sounds = { traps = { warn = "toast" }, freezing = { warn = "alarm1" } },
+    chats = { traps = { placed = "raid" }, freezing = { placed = "party" } } } })
+eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.explosive.warn, "toast toast",
+    "all the same saved: every trap's own sounds are the one row's")
+eq(ns.db.chats.freezing.placed .. " " .. ns.db.chats.explosive.placed, "party none", "each its own chats saved: kept")
+ns = NewSession({ saved = { version = 3, sameSounds = false, warnRepeat = true,
+    repeats = { freezing = { warn = true, soon = "yes", ended = true }, flare = { warn = true, soon = true } } } })
+eq(tostring(ns.db.repeats.freezing.warn) .. " " .. tostring(ns.db.repeats.freezing.soon) .. " "
+    .. tostring(ns.db.repeats.freezing.ended) .. " " .. tostring(ns.db.repeats.flare.soon), "true false nil nil",
+    "saved repeats: on only if saved on, and only the warnings'")
+eq(ns.db.warnRepeat, nil, "a test build's one box for every warning is dropped")
+ns = NewSession({ saved = { version = 3, sameSounds = true, repeats = { traps = { soon = true } } } })
+eq(tostring(ns.db.repeats.immolation.soon) .. " " .. tostring(ns.db.repeats.frost.soon), "true true",
+    "all the same saved: every trap's repeats are the one row's")
 ns = NewSession({ saved = { iconSize = 0 / 0 } })
 eq(ns.db.iconSize, 37, "NaN is replaced")
 ns = NewSession({ saved = { position = "left", shape = "star", seconds = 3 } })
@@ -1565,11 +2263,22 @@ eq(Key("frost"), "freezing", "after a /reload the trap is armed again")
 eq(IconText("frost"), 38, "with the time it has left")
 eq(Icon("frost").sweep.duration, 60, "and its whole sweep")
 eq(ns.db.armed, nil, "the saved trap is cleared once taken back")
+ns.db.sounds.traps.warn = "raidWarning"
 M.Advance(28.125)
 eq(#M.sounds, 1, "its warning still comes")
 M.Advance(10)
 check(NoTrap(), "and it runs out on time")
 NoErrors("after a /reload")
+
+-- A warning going on through a /reload keeps repeating.
+LeaveAndCome({ 1499 }, 55, true)
+ns.db.repeats.traps.warn, ns.db.sounds.traps.warn = true, "raidWarning"
+-- (The repeats go with the sounds' all the same, whatever the chats'.)
+ns.db.sameChats = false
+before = #M.sounds
+M.Advance(1.125)
+eq(#M.sounds, before + 1, "a warning going on through a /reload keeps repeating")
+M.Advance(5)
 
 LeaveAndCome({ 1499, 13795 }, 5, true)
 eq(Key("frost"), "freezing", "a /reload keeps both traps: the frost one")

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **Announcements in chat**: a new page under the options, Chat announcements, tells each moment of each trap and of Flare in the chat you choose for it (/say, /party, /raid or /instance, each named by the game's own command for it, one at most): a trap put down or a Flare cast, about to expire, expired, and, of a trap, sprung, its sudden end (Freezing Trap's freeze broken, Immolation Trap's burn over early), its effect about to end, and its effect ended. The warnings start as the icon shows the warning's seconds. All are off by default. A group's chat goes, if you are not in that group, to the next one you are in, from /instance to /raid to /party; in none, nothing is written. /say is written in only inside dungeons, raids and battlegrounds, as the game lets addons write in it elsewhere only as you press a key or click. Each column's title explains its moment in a tooltip. Test traps are never announced.
+- **A sound for every moment**: the Sounds page has the same moments, but the trap put down, in two tables: about to expire, expired and sprung; then the sudden end, the effect about to end and the effect ended. Expired, sprung and the effect about to end are new. Every sound is off by default now; the sounds you had chosen stay.
+- **Fourteen more of the game's sounds to choose from**: trap ready, map ping, quest complete (and its automatic one), world quest complete, PvP warning, battleground ready, role check, the countdown and its end, GM chat, epic loot, legendary loot and raid boss defeated.
+- **Warnings that repeat, if you like**: on the Sounds page, a box beside each warning's sound (about to expire, effect about to end), on every row, plays it again with each new second the icon shows, down to 1 (its chat is told once). All are off by default.
+- **A Flare's and an effect's warnings come with the warning's seconds on the icon**: their seconds are rounded down, as the game's aura tooltips, so with the warning at 5 their warning came as the icon already showed 4. It now comes with the 5, as a trap's does.
+- **A Freezing Trap springing and an effect ending, told on the dot**: a Freezing Trap whose freeze takes hold is told at once, not almost half a second later (other traps still wait that long, to tell their going from a new cast of them); a trap's effect, or a Flare's light, running its time out is told as its icon shows 0, in its last second. Their chats come with them.
+- **Every trap the same, or each its own**: above the tables of both pages, Traps: All the same (one row for every trap, by default) or Individually (a row for each trap). All the same sets every trap's own too, so Individually starts from them; going to All the same asks first when it would lose what you chose for a trap. Flare keeps its own row either way. If you had chosen sounds before, they stay each trap's own and keep playing.
+
 ## 0.4.0
 
 - **Flare's light in the row of icons**: a Flare you cast shows an icon counting down its 30 seconds, its seconds in pale yellow. Its cooldown being 15 seconds, two can be lit at once, each with its icon. It shows even with the traps' effects turned off.

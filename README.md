@@ -22,7 +22,9 @@ long your hunter traps stay armed before they vanish.
   put the seconds on them, resize them, or free them to be dragged
   anywhere.
 - **Warning before it runs out.** With 10 seconds left (adjustable, or off)
-  the seconds turn red, the icon flashes and the trap's sound plays.
+  the seconds turn red, the icon flashes and the trap's sound plays. On the
+  Sounds page, a box beside each warning's sound (about to expire, effect
+  about to end) plays it again with each new second the icon shows.
 - **Notices when a trap springs, however far away you are.** A trap that
   springs is gone, so its icon goes, even with the enemy out of sight or
   enemy nameplates off.
@@ -39,14 +41,27 @@ long your hunter traps stay armed before they vanish.
   down its 30 seconds, its seconds in pale yellow; with its 15 second
   cooldown, two can be lit at once. It shows even with the traps' effects
   turned off.
-- **A sound for each trap.** On the options' Sounds page, each trap has its
-  own sound for the warning and one for when its effect runs out, out of
-  nine of the game's sounds or none; choosing one plays it. Freezing Trap's
-  freeze and Immolation Trap's burn have one more, for when they end early,
-  the enemy broken free or dead. By default the warnings play the raid
-  warning, and every effect's end the third alarm clock, early or not.
-  Flare has a row too, for the warning before its light runs out and for
-  its end, both silent by default.
+- **A sound and a chat for each moment.** Each trap, and Flare, has its
+  moments: put down (or cast), about to expire, expired, and, of a trap,
+  sprung, a sudden end (Freezing Trap's freeze broken, Immolation Trap's
+  burn over early), its effect about to end, and its effect ended. The
+  warnings start as the icon shows the warning's seconds, and an effect's
+  or a Flare's end as its icon shows 0, in its last second. On the options'
+  Sounds page each moment but the first can play one of 23 of the game's
+  sounds; choosing one plays it. On the Chat announcements page each moment
+  can be told in /say, /party, /raid or /instance, one at most (each named
+  by the game's own command for it, in its language): a group's chat
+  goes, if you are not in that group, to the next one you are in, from
+  /instance to /raid to /party, and in none nothing is written. /say is
+  written in only inside dungeons, raids and battlegrounds (the game lets addons
+  write in it elsewhere only as you press a key or click). Each column's
+  title explains its moment in a tooltip. Above the tables, each page gives
+  every trap the same sounds or chats, in one row that sets every trap's
+  (by default), or each trap its own row; going back to the one row asks
+  first when it would lose what was chosen for a trap, and Flare keeps its
+  own row either way (sounds chosen before version 0.5 stay each trap's
+  own). Everything is off by default;
+  test traps are never announced.
 - **Keeps the countdowns through a `/reload`.** The traps stay in the world
   when you reload the interface, and so do their countdowns.
 - **Every client language.** The texts are in English, German, Spanish (EU
@@ -132,6 +147,7 @@ Each effect lasts its rank's whole time unless the addon sees it end:
 |---|---|
 | `Locales\` | Translations, one file per language; the English text is the key |
 | `Core.lua` | Settings, shared helpers, startup, slash commands |
+| `Announce.lua` | Each moment's sound and chat announcement |
 | `Traps.lua` | The traps, their casts, and noticing when one springs |
 | `Display.lua` | The icons, their sweeps, seconds and warnings |
 | `Options.lua` | The settings page |
@@ -160,7 +176,7 @@ trap's last moment, around a new cast of it) or by an effect that can be
 read; then each trap's effect and its end (a freeze broken or run out, a
 burn's enemies dying or the hunter leaving combat, the fire's and the ice's time), Flares
 lit one after another; each
-trap's sounds, chosen on the Sounds page;
+moment's sound and chat, chosen on their pages (a group's chat falling to the next group, none alone, nor Say outdoors), the titles' tooltips;
 they cover the warning, a `/reload` and a new login, moving the icon, the
 options, the saved settings, the probe, and every client language, which must translate
 exactly the texts the code uses, with the same placeholders. They also fail
