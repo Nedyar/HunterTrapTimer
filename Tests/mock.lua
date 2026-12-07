@@ -82,14 +82,20 @@ end
 function FontString:SetFontObject(o) self.fontObject = o end
 function FontString:SetTextColor(r, g, b) self.color = { r, g, b } end
 function FontString:SetJustifyH() end
+function FontString:SetWordWrap(wrap) self.wordWrap = wrap end
 function FontString:GetStringWidth() return #tostring(self.textValue or "") * 6 end
+function FontString:GetStringHeight()
+    return 12 * math.max(1, math.ceil(self:GetStringWidth() / (self.w or 400)))
+end
+function FontString:GetStringHeight() return 12 * math.ceil(#tostring(self.textValue or "") * 6 / (self.w or 400)) end
 
 local Texture = setmetatable({}, { __index = Region })
 function Texture:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
 function Texture:SetTexture(path) assert(path ~= nil, "SetTexture(nil)") self.path = path end
 function Texture:SetTexCoord(...) self.texCoord = { ... } end
 -- Atlases the client has (the ones the addon uses, from Blizzard's TotemFrame.xml).
-M.atlases = { CircleMask = true, ["UI-HUD-UnitFrame-TotemFrame"] = true }
+M.atlases = { CircleMask = true, ["UI-HUD-UnitFrame-TotemFrame"] = true, ["common-dropdown-icon-play"] = true,
+    ["auctionhouse-ui-row-highlight"] = true }
 function Texture:SetAtlas(atlas) assert(M.atlases[atlas], "unknown atlas " .. tostring(atlas)) self.atlas = atlas end
 -- Masks: a texture keeps the masks added to it; removing one it lacks raises.
 function Texture:AddMaskTexture(mask)
@@ -130,6 +136,35 @@ local AnimationGroupMeta = Strict(AnimationGroup, "AnimationGroup")
 local Frame = setmetatable({}, { __index = Region })
 function Frame:SetScript(name, fn) self.scripts[name] = fn end
 function Frame:GetScript(name) return self.scripts[name] end
+-- A hook runs after the script there was (a template's own).
+function Frame:HookScript(name, fn)
+    local before = self.scripts[name]
+    self.scripts[name] = function(...)
+        if before then before(...) end
+        fn(...)
+    end
+end
+-- Scroll boxes, with a linear view: every element gets a row, made once and
+-- reused, as the view's frame pool does.
+function Frame:SetDataProvider(provider, retain)
+    assert(self.template == "WowScrollBoxList", "only a scroll box takes a data provider")
+    assert(self.view, "the scroll box has no view")
+    assert(type(provider) == "table" and provider.elements, "SetDataProvider takes a data provider")
+    self.rows = self.rows or {}
+    for i, element in ipairs(provider.elements) do
+        local row = self.rows[i]
+        if not row then
+            row = CreateFrame(self.view.frameType, nil, self)
+            self.rows[i] = row
+        end
+        row:Show()
+        self.view.initializer(row, element)
+    end
+    for i = #provider.elements + 1, #self.rows do
+        self.rows[i]:Hide()
+    end
+    self.count = #provider.elements
+end
 function Frame:RegisterEvent(event)
     if FORBIDDEN_EVENTS[event] then M.forbidden = event; error("ADDON_ACTION_FORBIDDEN") end
     if not KNOWN_EVENTS[event] then error("Attempt to register unknown event \"" .. event .. "\"") end
@@ -300,6 +335,38 @@ local templates = {
     UIPanelScrollFrameTemplate = function() end,
     CooldownFrameTemplate = function(f) assert(f.kind == "Cooldown") end,
     WowStyle1DropdownTemplate = function(f) assert(f.kind == "DropdownButton") end,
+    -- The game's search box: its instructions, and its own OnTextChanged.
+    SearchBoxTemplate = function(f)
+        assert(f.kind == "EditBox")
+        f.Instructions = f:CreateFontString()
+        f.scripts.OnTextChanged = function() end
+    end,
+    InputBoxTemplate = function(f) assert(f.kind == "EditBox") end,
+    InsetFrameTemplate = function() end,
+    WowScrollBoxList = function() end,
+    MinimalScrollBar = function(f) assert(f.kind == "EventFrame") end,
+}
+function CreateDataProvider(elements)
+    assert(type(elements) == "table", "CreateDataProvider takes a list")
+    return { elements = elements }
+end
+function CreateScrollBoxListLinearView(top, bottom, left, right, spacing)
+    for _, v in ipairs({ top, bottom, left, right, spacing }) do assert(type(v) == "number", "bad view padding") end
+    local view = {}
+    function view:SetElementExtent(extent) assert(type(extent) == "number" and extent > 0) self.extent = extent end
+    function view:SetElementInitializer(frameType, initializer)
+        assert(frameType == "Button" or frameType == "Frame", "unknown row type " .. tostring(frameType))
+        assert(type(initializer) == "function")
+        self.frameType, self.initializer = frameType, initializer
+    end
+    return view
+end
+ScrollUtil = {
+    InitScrollBoxListWithScrollBar = function(scrollBox, scrollBar, view)
+        assert(scrollBox.template == "WowScrollBoxList" and scrollBar.template == "MinimalScrollBar", "a scroll box and its bar")
+        assert(view.extent and view.initializer, "the view is set up first")
+        scrollBox.view = view
+    end,
 }
 function CreateFrame(kind, name, parent, template)
     local f = setmetatable({ kind = kind, name = name, parent = parent, template = template, scripts = {}, shown = true }, FrameMeta)
@@ -378,6 +445,11 @@ SOUNDKIT = {
     LFG_ROLE_CHECK = 17317, UI_BATTLEGROUND_COUNTDOWN_TIMER = 25477, UI_BATTLEGROUND_COUNTDOWN_FINISHED = 25478,
     UI_COUNTDOWN_TIMER = 158565, UI_COUNTDOWN_FINISHED = 158566, GM_CHAT_WARNING = 15273, UI_EPICLOOT_TOAST = 31578,
     UI_LEGENDARY_LOOT_TOAST = 63971, UI_RAID_BOSS_DEFEATED = 50111,
+    -- More of the game's named sounds, for the sound library: one of a
+    -- category each, one sharing MAP_PING's sound, one marked missing (0),
+    -- and one the addon does not know.
+    HOUSING_ROOM_ADDED = 286151, UI_TRANSMOG_APPLY = 62542, AMB_GLUESCREEN_HUMAN = 9903,
+    UI_TEST_SAME_AS_PING = 3175, UI_GARRISON_MISSION_COMPLETE_ENCOUNTER_CHANCE = 0, UI_BRAND_NEW_SOUND = 999001,
 }
 -- Blizzard's player frame, and the texts the client translates.
 PlayerFrame = CreateFrame("Frame", "PlayerFrame", UIParent)
@@ -387,6 +459,7 @@ GameFontNormalSmall = { GetFont = function() return "Fonts\\FRIZQT__.TTF", 10, "
 SPELL_TIME_REMAINING_SEC = "%d |4second:seconds; remaining"
 HUD_EDIT_MODE_PLAYER_FRAME_LABEL = "Player Frame"
 ACCEPT, CANCEL = "Accept", "Cancel"
+CONFIRM_POPUP_DONT_SHOW_AGAIN = "Don't show this again"
 C_Texture = {
     GetAtlasInfo = function(atlas)
         if atlas == "CircleMask" then
@@ -405,6 +478,22 @@ function PlaySound(id, channel)
     end
     M.sounds[#M.sounds + 1] = id
     return true, #M.sounds
+end
+-- The user's sound files there, by path (M.files[path] = true). As in game
+-- (2026-12-07), one there plays and gives true and a handle, one missing
+-- nil; StopSound stops one, heard not at all.
+M.files, M.filesPlayed, M.stopped = {}, {}, {}
+function PlaySoundFile(path, channel)
+    assert(type(path) == "string" and channel == "Master", "bad PlaySoundFile args")
+    if not M.files[path] then
+        return nil
+    end
+    M.filesPlayed[#M.filesPlayed + 1] = path
+    return true, 1000 + #M.filesPlayed
+end
+function StopSound(handle)
+    assert(type(handle) == "number", "StopSound takes a handle")
+    M.stopped[#M.stopped + 1] = handle
 end
 
 C_Timer = { After = function(delay, fn) M.timers[#M.timers + 1] = { at = M.time + delay, fn = fn } end }
@@ -508,7 +597,8 @@ function GetTotemInfo(slot) return false, "", 0, 0, 0 end
 -- A bitfield CVar's value is raw bytes, a control byte among them: build
 -- 70938 gave "\2G" for nameplateEnemyNpcAuraDisplay. Its bits are read with
 -- GetCVarBitfield, as Blizzard's nameplates do (M.cvarBits).
-M.cvars = { nameplateEnemyNpcAuraDisplay = "\2G", nameplateShowAllPersonalAuras = "0", enableFloatingCombatText = "0" }
+M.cvars = { nameplateEnemyNpcAuraDisplay = "\2G", nameplateShowAllPersonalAuras = "0", enableFloatingCombatText = "0",
+    Sound_EnableAllSound = "1" }
 M.cvarBits = { nameplateEnemyNpcAuraDisplay = { true, true, true } }
 C_CVar = {
     GetCVar = function(name) return M.cvars[name] end,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- **A library of sounds**: a new page under the options, Sound library. On top, your library: the sounds the Sounds page offers, the 23 it had to begin with. Below, every named sound of the game's (857), each with its category and a name read from its own (in English, or in Spanish on a Spanish client), its game name beside it. Hear any of them, add them to your library or take them out (a sound chosen for a moment asks first, and leaves that moment with no sound), and give any of them a name of your own. Both lists have a search box and a filter by category, and a row lights up while the mouse is over it or its buttons.
+- **Your own sound files**: between the two lists, the sounds of your own: .ogg or .mp3 files named 1 to 20 (1.ogg, 2.mp3…) in `Interface\AddOns\HunterTrapTimer_Sounds`, a folder of their own so that updating the addon leaves them. Hear them, give them a name, and add them to your library; taken out of it, they come back to this list. With none there yet, the list tells where to put them and how to name them. To remove one, delete its file and restart the game: a /reload is not enough. A file of your library that the game no longer finds is told as a hunter of yours logs in: Remove takes it out of your library and leaves the moments that played it with no sound; Cancel keeps it, marked "not found" in red in the library, and it is told again next time; Don't show this again keeps it so, and it is told no more (another one missing later is, and so is this one should it be found and then go missing again). Not with the game's sound off, as no file may play then.
+- The sounds you had chosen stay, now saved by the game's own names for them.
+
 ## 0.5.2
 
 - **A freeze followed on its enemy's nameplate**: while the frozen enemy's nameplate shows, Freezing Trap's freeze is followed by its crowd control icon there, so a buff of yours fading no longer ends its countdown; the icon going does, as the enemy breaks free or the freeze runs out. With the nameplate out of sight, enemy nameplates off, or another crowd control icon on that enemy, the freeze ends as before, with the first aura of yours that fades.

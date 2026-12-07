@@ -12,7 +12,7 @@
 ## Notes-zhCN: 显示你的猎人陷阱在消失前还能保持多久。
 ## Notes-zhTW: 顯示你的獵人陷阱在消失前還能維持多久。
 ## Author: Nedyar
-## Version: 0.5.2
+## Version: 0.6.0
 ## SavedVariables: HunterTrapTimerDB
 ## IconTexture: Interface\Icons\Spell_Frost_ChainsOfIce
 
@@ -27,6 +27,7 @@ Locales\ptBR.lua
 Locales\ruRU.lua
 Locales\zhCN.lua
 Locales\zhTW.lua
+SoundNames.lua
 Core.lua
 Announce.lua
 Traps.lua

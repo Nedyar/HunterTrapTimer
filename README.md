@@ -47,8 +47,8 @@ long your hunter traps stay armed before they vanish.
   burn over early), its effect about to end, and its effect ended. The
   warnings start as the icon shows the warning's seconds, and an effect's
   or a Flare's end as its icon shows 0, in its last second. On the options'
-  Sounds page each moment but the first can play one of 23 of the game's
-  sounds; choosing one plays it. On the Chat announcements page each moment
+  Sounds page each moment but the first can play a sound of your library
+  (below); choosing one plays it. On the Chat announcements page each moment
   can be told in /say, /party, /raid or /instance, one at most (each named
   by the game's own command for it, in its language): a group's chat
   goes, if you are not in that group, to the next one you are in, from
@@ -62,6 +62,29 @@ long your hunter traps stay armed before they vanish.
   own row either way (sounds chosen before version 0.5 stay each trap's
   own). Everything is off by default;
   test traps are never announced.
+- **A library of the game's sounds.** The options' Sound library page holds
+  your library, the sounds the Sounds page offers (23 to begin with), and
+  below it every named sound of the game's (857 in build 70938), each with
+  a category and a name read from its own, in English or, on a Spanish
+  client, in Spanish, its game name beside it. Hear any of them, add them
+  to your library or take them out (one chosen for a moment asks first,
+  and leaves that moment with no sound), and give any of them a name of
+  your own. Both lists have a search box and a filter by category. Between
+  them, your own sound files: .ogg or .mp3 files named 1 to 20 (`1.ogg`,
+  `2.mp3`…) in `Interface\AddOns\HunterTrapTimer_Sounds\`, a folder of
+  their own so that updating the addon leaves them. An addon cannot list a
+  folder's files, so it tries each of those names as the page shows (one
+  there plays and is stopped at once, heard not at all); the game finds
+  them only on logging in or reloading, and keeps those it found until it
+  restarts, so removing one takes deleting its file and restarting the
+  game. With none there, the list tells how to add and remove them. A file
+  of the library that the game no longer finds is told as a hunter logs
+  in: Remove takes it out of the library and leaves the moments that
+  played it with no sound; Cancel keeps it, marked "not found" in red in
+  the list, and it is told again next time; Don't show this again keeps it
+  so, and it is told no more (another one missing later is, and so is this
+  one should it be found and then go missing again). Nothing is told with
+  the game's sound off, as no file may play then.
 - **Keeps the countdowns through a `/reload`.** The traps stay in the world
   when you reload the interface, and so do their countdowns.
 - **Every client language.** The texts are in English, German, Spanish (EU
@@ -159,6 +182,7 @@ Each effect lasts its rank's whole time unless the addon sees it end:
 |---|---|
 | `Locales\` | Translations, one file per language; the English text is the key |
 | `Core.lua` | Settings, shared helpers, startup, slash commands |
+| `SoundNames.lua` | The game's named sounds: each one's category, and its name in English and in Spanish |
 | `Announce.lua` | Each moment's sound and chat announcement |
 | `Traps.lua` | The traps, their casts, and noticing when one springs |
 | `Display.lua` | The icons, their sweeps, seconds and warnings |
@@ -189,7 +213,7 @@ read; then each trap's effect and its end (a freeze broken or run out, a
 burn's enemies dying or the hunter leaving combat, the fire's and the ice's time), Flares
 lit one after another; each
 moment's sound and chat, chosen on their pages (a group's chat falling to the next group, none alone, nor Say outdoors), the titles' tooltips;
-they cover the warning, a `/reload` and a new login, moving the icon, the
+they cover the warning, a `/reload` and a new login, moving the icon, the sound library, the
 options, the saved settings, the probe, and every client language, which must translate
 exactly the texts the code uses, with the same placeholders. They also fail
 if the addon sets a global other than its saved settings and slash commands.

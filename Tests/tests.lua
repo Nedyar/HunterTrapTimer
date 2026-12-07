@@ -34,13 +34,20 @@ local ADDON_ENV = setmetatable({}, {
     end,
 })
 
--- opts: saved (the saved settings the client loads), class, known (spell IDs).
+-- opts: saved (the saved settings the client loads), class, known (spell IDs),
+-- files (the user's sound files the game finds, "1.ogg"...), cvars.
 local function NewSession(opts)
     opts = opts or {}
     assert(loadstring(SOURCES["mock.lua"], "@mock.lua"))()
     HunterTrapTimerDB = opts.saved
     M.class = opts.class or "HUNTER"
     M.locale = opts.locale
+    for _, file in ipairs(opts.files or {}) do
+        M.files["Interface\\AddOns\\HunterTrapTimer_Sounds\\" .. file] = true
+    end
+    for name, value in pairs(opts.cvars or {}) do
+        M.cvars[name] = value
+    end
     -- GetTime() goes on through a /reload.
     M.time = opts.time or M.time
     for _, spellID in ipairs(opts.known or { 1499, 14311, 13795, 13809, 13813 }) do
@@ -223,9 +230,9 @@ eq(Moments("sounds", "flare"), "warn expired", "nor a Flare cast")
 local function OldSounds()
     for _, key in ipairs({ "immolation", "explosive", "freezing", "frost" }) do
         local sounds = ns.db.sounds[key]
-        sounds.warn, sounds.ended = "raidWarning", "alarm3"
+        sounds.warn, sounds.ended = "RAID_WARNING", "ALARM_CLOCK_WARNING_3"
         if sounds.early then
-            sounds.early = "alarm3"
+            sounds.early = "ALARM_CLOCK_WARNING_3"
         end
     end
 end
@@ -609,7 +616,7 @@ check(not M.Visible(Icon("frost")), "then the enemy broke free")
 eq(#M.sounds, before + 1, "its end told once")
 -- A freeze that takes hold tells at once that the trap sprang (the user,
 -- 2026-12-07: with the trap's springing).
-ns.db.sounds.freezing.sprung, ns.db.sounds.immolation.sprung = "bossEmote", "bossEmote"
+ns.db.sounds.freezing.sprung, ns.db.sounds.immolation.sprung = "RAID_BOSS_EMOTE_WARNING", "RAID_BOSS_EMOTE_WARNING"
 M.Cast(1499)
 M.Advance(2)
 before = #M.sounds
@@ -667,7 +674,7 @@ local function Freezes()
     end
     return count
 end
-ns.db.sounds.freezing.sprung = "bossEmote"
+ns.db.sounds.freezing.sprung = "RAID_BOSS_EMOTE_WARNING"
 M.Cast(1499)
 M.Advance(31)
 before = #M.sounds
@@ -731,8 +738,8 @@ eq(Freezes(), 0, "/htt clear forgets a trap just replaced too")
 -- in combat at once. It is told as expired (the user, 2026-12-07).
 local wasInCombat = M.combat
 M.combat = false
-ns.db.sounds.immolation.sprung, ns.db.sounds.freezing.sprung = "bossEmote", "bossEmote"
-ns.db.sounds.immolation.expired, ns.db.sounds.freezing.expired = "readyCheck", "readyCheck"
+ns.db.sounds.immolation.sprung, ns.db.sounds.freezing.sprung = "RAID_BOSS_EMOTE_WARNING", "RAID_BOSS_EMOTE_WARNING"
+ns.db.sounds.immolation.expired, ns.db.sounds.freezing.expired = "READY_CHECK", "READY_CHECK"
 ns.db.chats.immolation.sprung, ns.db.chats.immolation.expired = "party", "party"
 M.inGroup = true
 local farSaid = #M.chat
@@ -792,7 +799,7 @@ local function Freeze(token)
     end
     M.Advance(0.5)
 end
-ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "whisper", "readyCheck"
+ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "TELL_MESSAGE", "READY_CHECK"
 M.AddUnit("nameplate7", {})
 M.AddUnit("nameplate8", {})
 M.Plate("nameplate7", 0, 0, nil)
@@ -886,7 +893,7 @@ M.AddUnit("nameplate9", {})
 Freeze("nameplate9")
 eq(FreezesOn(), "nil", "an icon on a nameplate never read before does not follow the freeze")
 Slash("clear")
-ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "alarm3", "alarm3"
+ns.db.sounds.freezing.early, ns.db.sounds.freezing.ended = "ALARM_CLOCK_WARNING_3", "ALARM_CLOCK_WARNING_3"
 for _, token in ipairs({ "nameplate7", "nameplate8", "nameplate9" }) do
     M.units[token], M.plates[token] = nil, nil
 end
@@ -1163,7 +1170,7 @@ ns.db.showEffects = true
 Slash("clear")
 -- Its sounds, chosen on the Sounds page: one as its warning starts (with the
 -- traps' seconds left), one as it runs out. Its warning is the sound only.
-ns.db.sounds.flare.warn, ns.db.sounds.flare.expired = "toast", "alarm1"
+ns.db.sounds.flare.warn, ns.db.sounds.flare.expired = "UI_BNET_TOAST", "ALARM_CLOCK_WARNING_1"
 before = #M.sounds
 M.Cast(1543)
 M.Advance(18.875)
@@ -1245,7 +1252,7 @@ eq(#M.chat, said + 1, "once")
 chats.freezing.placed = "none"
 -- The trap down about to run out, and running out.
 chats.freezing.warn, chats.freezing.expired = "raid", "say"
-sounds.freezing.expired = "readyCheck"
+sounds.freezing.expired = "READY_CHECK"
 M.Advance(50.125)
 eq(LastChat(), "PARTY: Freezing Trap is about to expire", "the warning, Raid chosen, in Party out of a raid")
 Slash("clear")
@@ -1267,7 +1274,7 @@ chats.freezing.warn, chats.freezing.expired, sounds.freezing.expired = "none", "
 -- The trap springing, its freeze about to end, and ending early or on time.
 chats.freezing.sprung, chats.freezing.soon, chats.freezing.early, chats.freezing.ended =
     "instance", "party", "party", "raid"
-sounds.freezing.sprung, sounds.freezing.soon = "bossEmote", "alarm1"
+sounds.freezing.sprung, sounds.freezing.soon = "RAID_BOSS_EMOTE_WARNING", "ALARM_CLOCK_WARNING_1"
 said = #M.chat
 M.Cast(1499)
 M.Advance(2)
@@ -1383,7 +1390,7 @@ eq(Key("frost"), nil, "till the trap runs out")
 eq(#M.sounds, before + 10, "not as it runs out")
 eq(#M.chat, said + 1, "its chat told once")
 chats.freezing.warn = "none"
-sounds.freezing.soon = "alarm1"
+sounds.freezing.soon = "ALARM_CLOCK_WARNING_1"
 M.Cast(1499)
 M.Advance(2)
 M.Spring(1499)
@@ -1406,7 +1413,7 @@ eq(#M.sounds, before + 1, "Frost Trap's warning sounds")
 M.Advance(5)
 eq(#M.sounds, before + 1, "once: its own box is not ticked")
 Slash("clear")
-sounds.flare.warn = "toast"
+sounds.flare.warn = "UI_BNET_TOAST"
 before = #M.sounds
 M.Cast(1543)
 M.Advance(19.125)
@@ -1478,7 +1485,7 @@ M.Advance(2)
 M.Spring(13795)
 M.Advance(0.5)
 eq(Effect("fire"), nil, "and a burn with no sound for its end is not kept")
-ns.db.sounds.immolation.early = "alarm2"
+ns.db.sounds.immolation.early = "ALARM_CLOCK_WARNING_2"
 M.Cast(13795)
 M.Advance(2)
 M.Spring(13795)
@@ -1486,7 +1493,7 @@ M.Advance(0.5)
 check(Effect("fire") ~= nil and not M.Visible(Icon("fire")), "one with a sound for its early end is, though not shown")
 M.Fire("PLAYER_REGEN_ENABLED")
 eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_2, "and leaving combat before its time plays that sound")
-ns.db.sounds.immolation.ended, ns.db.sounds.immolation.early = "alarm2", "none"
+ns.db.sounds.immolation.ended, ns.db.sounds.immolation.early = "ALARM_CLOCK_WARNING_2", "none"
 M.Cast(13795)
 M.Advance(2)
 M.Spring(13795)
@@ -1501,7 +1508,7 @@ M.Spring(13795)
 M.Advance(15)
 eq(#M.sounds, before + 1, "but its time running out does")
 eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_2, "that sound")
-ns.db.sounds.immolation.ended, ns.db.sounds.immolation.early = "alarm3", "alarm3"
+ns.db.sounds.immolation.ended, ns.db.sounds.immolation.early = "ALARM_CLOCK_WARNING_3", "ALARM_CLOCK_WARNING_3"
 ns.db.sounds.freezing.ended, ns.db.sounds.freezing.early = "none", "none"
 M.Cast(1499)
 M.Advance(2)
@@ -1517,12 +1524,12 @@ M.Advance(0.5)
 check(M.Visible(Icon("frost")), "the freeze shown with no sound")
 M.Advance(10)
 eq(#M.sounds, before, "breaks free silently")
-ns.db.sounds.freezing.ended, ns.db.sounds.freezing.early = "alarm3", "alarm3"
+ns.db.sounds.freezing.ended, ns.db.sounds.freezing.early = "ALARM_CLOCK_WARNING_3", "ALARM_CLOCK_WARNING_3"
 
 -- The freeze and the burn, on an enemy, can end early, with a sound of their
 -- own (the user, 2026-11-18); run out, they play their end's.
 local EARLY = SOUNDKIT.UI_BNET_TOAST
-ns.db.sounds.freezing.early, ns.db.sounds.immolation.early = "toast", "toast"
+ns.db.sounds.freezing.early, ns.db.sounds.immolation.early = "UI_BNET_TOAST", "UI_BNET_TOAST"
 M.Cast(1499)
 M.Advance(2)
 M.Spring(1499)
@@ -1572,7 +1579,7 @@ M.Fire("PLAYER_REGEN_ENABLED")
 M.AuraFades()
 M.Advance(28.5)
 eq(M.sounds[#M.sounds], BREAK, "the ice on the ground has no early end")
-ns.db.sounds.freezing.early, ns.db.sounds.immolation.early = "alarm3", "alarm3"
+ns.db.sounds.freezing.early, ns.db.sounds.immolation.early = "ALARM_CLOCK_WARNING_3", "ALARM_CLOCK_WARNING_3"
 
 -- /htt clear clears a freeze too.
 M.Cast(1499)
@@ -1668,7 +1675,7 @@ boxes[3]:Click()
 eq(ns.db.showEffects, true, "and turns it back on")
 
 -- The sounds page, under the options: a sound for each moment.
-eq(#M.subcategories, 2, "the options have two pages under them")
+eq(#M.subcategories, 3, "the options have three pages under them")
 local soundsPage = M.subcategories[1]
 eq(soundsPage.name, "Sounds", "for the sounds")
 -- A page's two sets of tables: a row for each trap, or one for them all.
@@ -1821,15 +1828,15 @@ check(not dialog.shown, "back to All the same with nothing to lose, it does not 
 eq(ns.db.sameSounds, true, "and goes through")
 check(PageRadio(soundsPage, "All the same").checked and not traps.checked, "and the choice shows it")
 check(not soundTables[1].shown and soundTables[2].shown, "its tables show instead")
-check(PageRadio(M.subcategories[2], "Individually").checked, "the chats keep theirs")
+check(PageRadio(M.subcategories[3], "Individually").checked, "the chats keep theirs")
 -- In order: all traps, Flare (about to expire, expired, sprung); then all
 -- traps (sudden end, effect about to end, effect ended).
 Slash("clear")
 M.Pick(sameDropdowns[1], "Boss whisper")
-eq(ns.db.sounds.traps.warn, "bossWhisper", "the one row has sounds of its own")
-eq(ns.db.sounds.immolation.warn .. " " .. ns.db.sounds.frost.warn, "bossWhisper bossWhisper",
+eq(ns.db.sounds.traps.warn, "UI_RAID_BOSS_WHISPER_WARNING", "the one row has sounds of its own")
+eq(ns.db.sounds.immolation.warn .. " " .. ns.db.sounds.frost.warn, "UI_RAID_BOSS_WHISPER_WARNING UI_RAID_BOSS_WHISPER_WARNING",
     "and sets every trap's own, in step (the user, 2026-12-07)")
-check(ns.db.sounds.flare.warn ~= "bossWhisper", "but not Flare's")
+check(ns.db.sounds.flare.warn ~= "UI_RAID_BOSS_WHISPER_WARNING", "but not Flare's")
 before = #M.sounds
 M.Cast(13795)
 M.Advance(50.125)
@@ -1837,7 +1844,7 @@ eq(#M.sounds, before + 1, "every trap plays the one row's sound")
 eq(M.sounds[#M.sounds], SOUNDKIT.UI_RAID_BOSS_WHISPER_WARNING, "that one")
 Slash("clear")
 M.Pick(sameDropdowns[4], "Whisper")
-eq(ns.db.sounds.flare.warn, "whisper", "Flare keeps its own")
+eq(ns.db.sounds.flare.warn, "TELL_MESSAGE", "Flare keeps its own")
 before = #M.sounds
 M.Cast(1543)
 M.Advance(20.125)
@@ -1853,8 +1860,8 @@ ns.db.sounds.freezing = { warn = "none", expired = "none", sprung = "none", earl
     ended = "none" }
 ns.db.showEffects = false
 M.Pick(sameDropdowns[8], "Ready check")
-eq(ns.db.sounds.traps.ended, "readyCheck", "the effect ended, last")
-eq(ns.db.sounds.freezing.ended, "readyCheck", "in step")
+eq(ns.db.sounds.traps.ended, "READY_CHECK", "the effect ended, last")
+eq(ns.db.sounds.freezing.ended, "READY_CHECK", "in step")
 ns.db.sounds.freezing.ended = "none" -- out of step, as nothing should leave it
 before = #M.sounds
 M.Cast(1499)
@@ -1882,26 +1889,26 @@ eq(dropdowns[15].selectedText .. ", " .. dropdowns[20].selectedText, "Alarm cloc
     "and a sudden end")
 eq(dropdowns[13].selectedText .. ", " .. dropdowns[14].selectedText, "None, None", "Flare's are silent by default")
 M.Pick(dropdowns[14], "Whisper")
-eq(ns.db.sounds.flare.expired, "whisper", "Flare's light going out has its own dropdown")
+eq(ns.db.sounds.flare.expired, "TELL_MESSAGE", "Flare's light going out has its own dropdown")
 M.Pick(dropdowns[13], "Notification")
-eq(ns.db.sounds.flare.warn, "toast", "and its warning")
+eq(ns.db.sounds.flare.warn, "UI_BNET_TOAST", "and its warning")
 M.Pick(dropdowns[13], "None")
 M.Pick(dropdowns[14], "None")
 M.Pick(dropdowns[20], "Whisper")
-eq(ns.db.sounds.freezing.early, "whisper", "the sudden end's dropdown sets its sound")
+eq(ns.db.sounds.freezing.early, "TELL_MESSAGE", "the sudden end's dropdown sets its sound")
 M.Pick(dropdowns[20], "Alarm clock 3")
 M.Pick(dropdowns[8], "Ready check")
-eq(ns.db.sounds.freezing.expired, "readyCheck", "and so do the new moments': a trap running out")
+eq(ns.db.sounds.freezing.expired, "READY_CHECK", "and so do the new moments': a trap running out")
 M.Pick(dropdowns[9], "Boss emote")
-eq(ns.db.sounds.freezing.sprung, "bossEmote", "springing")
+eq(ns.db.sounds.freezing.sprung, "RAID_BOSS_EMOTE_WARNING", "springing")
 M.Pick(dropdowns[21], "Alarm clock 1")
-eq(ns.db.sounds.freezing.soon, "alarm1", "and its effect about to end")
+eq(ns.db.sounds.freezing.soon, "ALARM_CLOCK_WARNING_1", "and its effect about to end")
 M.Pick(dropdowns[8], "None")
 M.Pick(dropdowns[9], "None")
 M.Pick(dropdowns[21], "None")
 
 -- The chat page: one chat, or none, for each moment.
-local chatPage = M.subcategories[2]
+local chatPage = M.subcategories[3]
 eq(chatPage.name, "Chat announcements", "and for the chats")
 local chatTables = Tables(chatPage)
 local chatDropdowns = Dropdowns(chatTables[1])
@@ -2005,10 +2012,10 @@ local names = {}
 for _, entry in ipairs(immolationWarn.menu) do
     names[#names + 1] = entry.text
 end
-eq(table.concat(names, ", "), "None, Raid warning, Boss emote, Boss whisper, Ready check, Alarm clock 1, Alarm clock 2,"
-    .. " Alarm clock 3, Whisper, Notification, Trap ready, Map ping, Quest complete, Quest complete (auto), World quest"
-    .. " complete, PvP warning, Battleground ready, Role check, Countdown, Countdown"
-    .. " end, GM chat, Epic loot, Legendary loot, Raid boss defeated", "the sounds to choose from")
+eq(table.concat(names, ", "), "None, Alarm clock 1, Alarm clock 2, Alarm clock 3, Battleground ready, Boss emote,"
+    .. " Boss whisper, Countdown, Countdown end, Epic loot, GM chat, Legendary loot, Map ping, Notification, PvP warning,"
+    .. " Quest complete, Quest complete (auto), Raid boss defeated, Raid warning, Ready check, Role check, Trap ready,"
+    .. " Whisper, World quest complete", "the sounds to choose from: none, then the library's, by name")
 -- The sounds added for the user to hear in game (2026-12-07), each its own.
 for _, one in ipairs({ { "Trap ready", "UI_PET_BATTLES_TRAP_READY" }, { "Map ping", "MAP_PING" },
     { "Quest complete", "IG_QUEST_LIST_COMPLETE" }, { "Quest complete (auto)", "UI_AUTO_QUEST_COMPLETE" },
@@ -2025,7 +2032,7 @@ for _, one in ipairs({ { "Trap ready", "UI_PET_BATTLES_TRAP_READY" }, { "Map pin
 end
 before = #M.sounds
 M.Pick(freezingWarn, "Alarm clock 3")
-eq(ns.db.sounds.freezing.warn, "alarm3", "choosing a sound sets it")
+eq(ns.db.sounds.freezing.warn, "ALARM_CLOCK_WARNING_3", "choosing a sound sets it")
 eq(M.sounds[#M.sounds], SOUNDKIT.ALARM_CLOCK_WARNING_3, "and plays it, to hear it")
 eq(freezingWarn.selectedText, "Alarm clock 3", "the dropdown shows it")
 M.Pick(immolationWarn, "None")
@@ -2380,17 +2387,18 @@ eq(ns.db.locked, true, "a bad lock is replaced")
 eq(ns.db.showEffect, nil, "the old effect setting is dropped")
 eq(ns.db.warnFlash, false, "good settings are kept")
 eq(ns.db.version, 3, "the version is set")
-ns = NewSession({ saved = { version = 3, sounds = { freezing = { warn = "alarm1", ended = "loud" }, frost = "x",
-    explosive = { ended = 7 } } } })
-eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.freezing.ended, "alarm1 none",
-    "a trap's good sound is kept, an unknown one is none")
+ns = NewSession({ saved = { version = 3, sounds = { freezing = { warn = "alarm1", ended = "loud", early = "MAP_PING" },
+    frost = "x", explosive = { ended = 7 } } } })
+eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.freezing.ended .. " " .. ns.db.sounds.freezing.early,
+    "ALARM_CLOCK_WARNING_1 none MAP_PING",
+    "a trap's sound kept, by the game's name for it (up to 0.5, a key of the addon's own), an unknown one none")
 eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.explosive.ended .. " " .. ns.db.sounds.immolation.warn,
     "none none none", "bad or missing traps get none")
 eq(ns.db.sounds.freezing.sprung .. " " .. ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.expired,
     "none none none", "settings from before a moment had sounds leave it silent")
 -- Up to 0.4.0 a Flare's light going out was its "ended".
 ns = NewSession({ saved = { version = 3, sounds = { flare = { warn = "toast", ended = "whisper" } } } })
-eq(ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.expired, "toast whisper",
+eq(ns.db.sounds.flare.warn .. " " .. ns.db.sounds.flare.expired, "UI_BNET_TOAST TELL_MESSAGE",
     "a Flare's sounds are kept, its end as its light going out")
 eq(ns.db.sounds.flare.ended, nil, "under that name only")
 -- Saved chats: a known one is kept, an unknown one is none.
@@ -2402,29 +2410,30 @@ eq(ns.db.chats.flare.expired, "instance", "of Flare too")
 eq(ns.db.chats.flare.sprung, nil, "but not a moment Flare does not have")
 eq(ns.db.chats.frost.placed, "none", "and a bad trap's chats are none")
 -- Before 0.3.1 one sound played at every end: an early end keeps it.
-ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "toast" }, immolation = { ended = "x" },
-    frost = { ended = "whisper", early = "toast" } } } })
-eq(ns.db.sounds.freezing.early, "toast", "an early end keeps the sound chosen for the effect's end")
+ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "UI_BNET_TOAST" }, immolation = { ended = "x" },
+    frost = { ended = "TELL_MESSAGE", early = "UI_BNET_TOAST" } } } })
+eq(ns.db.sounds.freezing.early, "UI_BNET_TOAST", "an early end keeps the sound chosen for the effect's end")
 eq(ns.db.sounds.immolation.early, "none", "or none, when that one is unknown")
 eq(ns.db.sounds.frost.early, nil, "an effect on the ground has no early end")
-ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "toast", early = "whisper" } } } })
-eq(ns.db.sounds.freezing.early, "whisper", "a chosen early sound is kept")
+ns = NewSession({ saved = { version = 3, sounds = { freezing = { ended = "UI_BNET_TOAST", early = "TELL_MESSAGE" } } } })
+eq(ns.db.sounds.freezing.early, "TELL_MESSAGE", "a chosen early sound is kept")
 -- Up to version 2 one checkbox turned every warning's sound on or off.
 ns = NewSession({ saved = { version = 2, warnSound = false } })
 eq(ns.db.sounds.immolation.warn .. " " .. ns.db.sounds.frost.warn, "none none", "warnings without sound stay so")
 eq(ns.db.sounds.freezing.ended, "none", "an effect's end, which version 2 did not have, is silent")
 eq(ns.db.warnSound, nil, "the old setting is dropped")
 ns = NewSession({ saved = { version = 2, warnSound = true } })
-eq(ns.db.sounds.immolation.warn, "raidWarning", "warnings with sound keep the raid warning")
+eq(ns.db.sounds.immolation.warn, "RAID_WARNING", "warnings with sound keep the raid warning")
 eq(ns.db.sounds.flare.warn, "none", "but Flare, which came later, has none")
-eq(ns.db.sounds.traps.warn, "raidWarning", "and so does the row for every trap")
+eq(ns.db.sounds.traps.warn, "RAID_WARNING", "and so does the row for every trap")
 ns = NewSession({ saved = { version = 3, sameSounds = "yes", sameChats = true,
-    sounds = { traps = { warn = "toast", early = "bogus" } }, chats = { traps = { placed = "raid" } } } })
+    sounds = { traps = { warn = "UI_BNET_TOAST", early = "bogus" } }, chats = { traps = { placed = "raid" } } } })
 eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "false true", "every trap the same, saved")
-eq(ns.db.sounds.traps.warn .. " " .. ns.db.sounds.traps.early, "toast none", "the one row's sounds, saved")
+eq(ns.db.sounds.traps.warn .. " " .. ns.db.sounds.traps.early, "UI_BNET_TOAST none", "the one row's sounds, saved")
 eq(ns.db.chats.traps.placed .. " " .. ns.db.chats.traps.ended, "raid none", "and its chats")
 ns = NewSession({ saved = { version = 3, sounds = { frost = { warn = "countdownEnd", expired = "trapReady" } } } })
-eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.frost.expired, "countdownEnd trapReady", "the new sounds, saved")
+eq(ns.db.sounds.frost.warn .. " " .. ns.db.sounds.frost.expired, "UI_COUNTDOWN_FINISHED UI_PET_BATTLES_TRAP_READY",
+    "0.5's last sounds, saved")
 eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "false true",
     "sounds saved before every trap could have the same stay each trap's own, and keep playing")
 ns = NewSession({ saved = { version = 3, chats = { freezing = { placed = "party" } } } })
@@ -2434,9 +2443,9 @@ ns = NewSession({ saved = { version = 2, warnSound = false } })
 eq(tostring(ns.db.sameSounds) .. " " .. tostring(ns.db.sameChats), "true true",
     "but with none saved, all the same")
 ns = NewSession({ saved = { version = 3, sameSounds = true, sameChats = false,
-    sounds = { traps = { warn = "toast" }, freezing = { warn = "alarm1" } },
+    sounds = { traps = { warn = "UI_BNET_TOAST" }, freezing = { warn = "ALARM_CLOCK_WARNING_1" } },
     chats = { traps = { placed = "raid" }, freezing = { placed = "party" } } } })
-eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.explosive.warn, "toast toast",
+eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.explosive.warn, "UI_BNET_TOAST UI_BNET_TOAST",
     "all the same saved: every trap's own sounds are the one row's")
 eq(ns.db.chats.freezing.placed .. " " .. ns.db.chats.explosive.placed, "party none", "each its own chats saved: kept")
 ns = NewSession({ saved = { version = 3, sameSounds = false, warnRepeat = true,
@@ -2498,7 +2507,7 @@ eq(Key("frost"), "freezing", "after a /reload the trap is armed again")
 eq(IconText("frost"), 38, "with the time it has left")
 eq(Icon("frost").sweep.duration, 60, "and its whole sweep")
 eq(ns.db.armed, nil, "the saved trap is cleared once taken back")
-ns.db.sounds.traps.warn = "raidWarning"
+ns.db.sounds.traps.warn = "RAID_WARNING"
 M.Advance(28.125)
 eq(#M.sounds, 1, "its warning still comes")
 M.Advance(10)
@@ -2507,7 +2516,7 @@ NoErrors("after a /reload")
 
 -- A warning going on through a /reload keeps repeating.
 LeaveAndCome({ 1499 }, 55, true)
-ns.db.repeats.traps.warn, ns.db.sounds.traps.warn = true, "raidWarning"
+ns.db.repeats.traps.warn, ns.db.sounds.traps.warn = true, "RAID_WARNING"
 -- (The repeats go with the sounds' all the same, whatever the chats'.)
 ns.db.sameChats = false
 before = #M.sounds
@@ -2629,6 +2638,333 @@ ns = NewSession({ locale = "enGB" })
 eq(rawget(ns.L, "Icon"), nil, "enGB uses the English texts")
 ns = NewSession({ locale = "ptPT" })
 eq(ns.L["Icon"], "Ícone", "ptPT uses the Brazilian Portuguese texts")
+
+---------------------------------------------------------------------------
+-- The sound library (the user, 2026-12-07).
+---------------------------------------------------------------------------
+ns = NewSession()
+-- The names and categories read from the game's sound names.
+local namedSounds, badNames = 0, {}
+for key, entry in pairs(ns.SOUND_NAMES) do
+    namedSounds = namedSounds + 1
+    if not (key:match("^[%u%d_]+$") and type(entry[1]) == "string" and entry[2] ~= "" and entry[3] ~= "") then
+        badNames[#badNames + 1] = key
+    end
+end
+eq(namedSounds, 857, "a name for each of build 70938's named sounds")
+eq(#badNames, 0, "each with its category, and its name in English and in Spanish")
+eq(ns.SoundName("UI_EPICLOOT_TOAST"), "Epic loot", "the first sounds keep their translated names")
+eq(ns.SoundName("UI_BATTLEGROUND_COUNTDOWN_TIMER"), "Battleground countdown tick", "the others are in English")
+eq(ns.SoundName("UI_BRAND_NEW_SOUND"), "Ui brand new sound", "one the addon does not know, in its own words")
+eq(ns.SoundCategory("HOUSING_ROOM_ADDED") .. " " .. ns.SoundCategory("UI_BRAND_NEW_SOUND"), "housing other",
+    "each with its category")
+local spanish = NewSession({ locale = "esES" })
+eq(spanish.SoundName("UI_BATTLEGROUND_COUNTDOWN_TIMER"), "Tic de la cuenta atrás del campo de batalla",
+    "in Spanish for Spanish clients")
+eq(spanish.SoundName("UI_EPICLOOT_TOAST"), "Botín épico", "the first ones as translated")
+local spanishPage = M.subcategories[2].frame
+spanishPage.lists[1].search:SetText("botin")
+spanishPage.lists[1].search.scripts.OnTextChanged(spanishPage.lists[1].search)
+local found = {}
+for i = 1, spanishPage.lists[1].scrollBox.count do
+    found[i] = spanishPage.lists[1].scrollBox.rows[i].key
+end
+eq(table.concat(found, " "), "UI_EPICLOOT_TOAST UI_LEGENDARY_LOOT_TOAST", "searched without its accents")
+ns = NewSession()
+eq(table.concat(ns.db.library, " "), table.concat(ns.DEFAULT_LIBRARY, " "), "the library begins with 0.5's sounds")
+eq(#ns.AllSounds(), 29, "the game's named sounds, each once: not one sharing another's sound, nor one marked missing")
+-- The page, after the sounds'.
+eq(M.subcategories[2].name, "Sound library", "a page for the sound library, after the sounds'")
+local libraryPage = M.subcategories[2].frame
+local mine, own, game = libraryPage.lists[1], libraryPage.lists[2], libraryPage.lists[3]
+local function Listed(list)
+    local keys = {}
+    for i = 1, list.scrollBox.count do
+        keys[i] = list.scrollBox.rows[i].key
+    end
+    return table.concat(keys, " ")
+end
+local function RowOf(list, key)
+    for i = 1, list.scrollBox.count do
+        if list.scrollBox.rows[i].key == key then
+            return list.scrollBox.rows[i]
+        end
+    end
+end
+eq(mine.scrollBox.count, 23, "your library: its sounds")
+eq(mine.scrollBox.rows[1].Name.textValue, "Alarm clock 1  |cff808080(ALARM_CLOCK_WARNING_1)|r",
+    "by name, each with its SOUNDKIT name after it, in grey")
+eq(mine.scrollBox.rows[1].Action.textValue .. " " .. mine.scrollBox.rows[1].Rename.textValue, "Remove Rename",
+    "to rename or remove")
+eq(Listed(game), "UI_BATTLEGROUND_COUNTDOWN_FINISHED UI_BATTLEGROUND_COUNTDOWN_TIMER AMB_GLUESCREEN_HUMAN"
+    .. " HOUSING_ROOM_ADDED UI_TRANSMOG_APPLY UI_BRAND_NEW_SOUND", "the game's sounds not in it, by name")
+eq(game.scrollBox.rows[1].Action.textValue, "Add", "to add")
+local row = RowOf(game, "UI_TRANSMOG_APPLY")
+row.scripts.OnEnter(row)
+eq(GameTooltip.lines[1] .. " / " .. GameTooltip.lines[2], "Transmogrification applied / UI_TRANSMOG_APPLY",
+    "a row's tooltip shows its whole name")
+check(row.Lit.shown and row.Lit.atlas == "auctionhouse-ui-row-highlight",
+    "and the row lights up, as the auction house's rows (the user, 2026-12-07)")
+row.scripts.OnLeave(row)
+check(not row.Lit.shown, "unlit as the mouse leaves it")
+for _, button in ipairs({ row.Play, row.Rename, row.Action }) do
+    button.scripts.OnEnter(button)
+    check(row.Lit.shown, "lit while the mouse is over one of its buttons: " .. tostring(button.textValue or "play"))
+    button.scripts.OnLeave(button)
+    check(not row.Lit.shown, "and unlit as it leaves it")
+end
+-- Heard as it is: one the client will not play plays nothing in its place.
+before = #M.sounds
+M.silentSounds[SOUNDKIT.UI_TRANSMOG_APPLY] = true
+row.Play:Click()
+eq(#M.sounds, before, "a sound the client will not play is heard as silence, not the raid warning")
+M.silentSounds[SOUNDKIT.UI_TRANSMOG_APPLY] = nil
+RowOf(game, "UI_BATTLEGROUND_COUNTDOWN_TIMER").Play:Click()
+eq(M.sounds[#M.sounds], SOUNDKIT.UI_BATTLEGROUND_COUNTDOWN_TIMER, "the play button plays it")
+-- Added, removed.
+RowOf(game, "UI_BATTLEGROUND_COUNTDOWN_TIMER").Action:Click()
+check(ns.InLibrary("UI_BATTLEGROUND_COUNTDOWN_TIMER"), "added to the library")
+check(RowOf(mine, "UI_BATTLEGROUND_COUNTDOWN_TIMER") ~= nil and RowOf(game, "UI_BATTLEGROUND_COUNTDOWN_TIMER") == nil,
+    "it moves to your library")
+local choices = {}
+for _, f in ipairs(Frames("DropdownButton", "WowStyle1DropdownTemplate")) do
+    if f.parent and f.parent.parent == M.subcategories[1].frame then
+        for _, entry in ipairs(f.menu) do
+            choices[entry.text] = true
+        end
+        break
+    end
+end
+check(choices["Battleground countdown tick"], "and the Sounds page offers it")
+RowOf(mine, "UI_BATTLEGROUND_COUNTDOWN_TIMER").Action:Click()
+check(not ns.InLibrary("UI_BATTLEGROUND_COUNTDOWN_TIMER") and RowOf(game, "UI_BATTLEGROUND_COUNTDOWN_TIMER") ~= nil,
+    "a sound no moment has is removed at once")
+-- One chosen for a moment: warned first, then those moments have none.
+ns.db.sounds.freezing.warn, ns.db.sounds.flare.expired = "MAP_PING", "MAP_PING"
+ns.Options.Refresh()
+RowOf(mine, "MAP_PING").Action:Click()
+local dialog = libraryPage.confirm
+check(dialog ~= nil and dialog.shown, "removing a sound chosen for a moment asks first")
+eq(dialog.Text.textValue, "This sound is chosen on the Sounds page: removing it leaves those moments with no sound.",
+    "warning that those moments are left with none")
+dialog.Cancel:Click()
+check(ns.InLibrary("MAP_PING") and ns.db.sounds.freezing.warn == "MAP_PING", "Cancel keeps it")
+RowOf(mine, "MAP_PING").Action:Click()
+dialog.Accept:Click()
+check(not ns.InLibrary("MAP_PING"), "Accept removes it")
+eq(ns.db.sounds.freezing.warn .. " " .. ns.db.sounds.flare.expired, "none none", "and its moments have none")
+RowOf(game, "MAP_PING").Action:Click()
+-- A name of your own, for any sound.
+RowOf(game, "HOUSING_ROOM_ADDED").Rename:Click()
+local rename = libraryPage.rename
+check(rename.shown, "Rename asks a name")
+eq(rename.Text.textValue .. " / " .. rename.Edit.textValue, "Name for HOUSING_ROOM_ADDED / Room added",
+    "its own to begin with")
+eq(rename.Accept.textValue .. " " .. rename.Default.textValue .. " " .. rename.Cancel.textValue,
+    "Accept Default name Cancel", "with Accept, Default name and Cancel")
+rename.Edit:SetText("  Cozy room ")
+rename.Edit.scripts.OnEnterPressed(rename.Edit)
+check(not rename.shown, "Enter accepts it")
+eq(ns.db.soundNames.HOUSING_ROOM_ADDED, "Cozy room", "a sound not in the library gets it")
+eq(RowOf(game, "HOUSING_ROOM_ADDED").Name.textValue, "Cozy room  |cff808080(HOUSING_ROOM_ADDED)|r", "shown")
+RowOf(mine, "RAID_WARNING").Rename:Click()
+rename.Edit:SetText("Big alarm")
+rename.Accept:Click()
+eq(ns.SoundName("RAID_WARNING"), "Big alarm", "so does one in the library")
+local renamed = false
+for _, f in ipairs(Frames("DropdownButton", "WowStyle1DropdownTemplate")) do
+    for _, entry in ipairs(f.parent and f.parent.parent == M.subcategories[1].frame and f.menu or {}) do
+        renamed = renamed or entry.text == "Big alarm"
+    end
+end
+check(renamed, "named so on the Sounds page")
+RowOf(mine, "RAID_WARNING").Rename:Click()
+rename.Default:Click()
+eq(ns.SoundName("RAID_WARNING") .. " " .. tostring(ns.db.soundNames.RAID_WARNING), "Raid warning nil",
+    "Default name gives it back its own")
+RowOf(game, "HOUSING_ROOM_ADDED").Rename:Click()
+rename.Edit:SetText("   ")
+rename.Accept:Click()
+eq(ns.db.soundNames.HOUSING_ROOM_ADDED, nil, "and so does a blank one")
+RowOf(game, "HOUSING_ROOM_ADDED").Rename:Click()
+rename.Edit.scripts.OnEscapePressed(rename.Edit)
+check(not rename.shown, "Esc cancels")
+RowOf(game, "HOUSING_ROOM_ADDED").Rename:Click()
+libraryPage.scripts.OnHide(libraryPage)
+check(not rename.shown, "leaving the page closes it unanswered")
+-- Search and filter.
+local function Search(list, text)
+    list.search:SetText(text)
+    list.search.scripts.OnTextChanged(list.search)
+end
+Search(mine, "ping")
+eq(Listed(mine), "MAP_PING", "searched by name")
+Search(mine, "raid_boss")
+eq(Listed(mine), "RAID_BOSS_EMOTE_WARNING UI_RAID_BOSS_WHISPER_WARNING UI_RAID_BOSS_DEFEATED",
+    "or by SOUNDKIT name")
+Search(mine, "")
+eq(mine.scrollBox.count, 23, "all of them again")
+local categories = {}
+for _, entry in ipairs(game.filter.menu) do
+    categories[#categories + 1] = entry.text
+end
+eq(table.concat(categories, ", "), "All categories, Appearance and collections, Housing, Login screen, Other, PvP",
+    "a filter by the categories of the sounds listed")
+M.Pick(game.filter, "Housing")
+eq(Listed(game), "HOUSING_ROOM_ADDED", "filtered")
+check(not libraryPage.lists[3].empty.shown, "a list with sounds says nothing")
+Search(game, "zzz")
+eq(game.scrollBox.count, 0, "searched within the filter")
+check(game.empty.shown, "an empty list says so")
+Search(game, "")
+M.Pick(game.filter, "All categories")
+eq(game.scrollBox.count, 6, "all of them again")
+-- The user's own sound files (the user, 2026-12-07), between the two:
+-- none yet, the list tells how to add some.
+local FOLDER = "Interface\\AddOns\\HunterTrapTimer_Sounds\\"
+eq(own.scrollBox.count, 0, "no files of your own yet")
+check(own.help.shown and not own.empty.shown, "the list of your own tells how to add some")
+eq(own.help.textValue, "Put your own sounds here: .ogg or .mp3 files named 1 to 20 (1.ogg, 2.mp3…) in the folder"
+    .. " World of Warcraft\\_forever_\\Interface\\AddOns\\HunterTrapTimer_Sounds, then reload the interface (/reload):"
+    .. " the game finds them only on logging in or reloading. To remove one, delete its file and restart the game: a"
+    .. " /reload is not enough, as the game keeps the files it found until then. Sounds under two seconds suit warnings"
+    .. " best (under one second if you will repeat them for the countdowns).",
+    "where, how named, in what format, how to remove them (the user, 2026-12-07)")
+eq(tostring(own.search) .. " " .. tostring(own.filter), "nil nil", "no search box nor filter for a few")
+-- Files there: found as the page shows, each tried and stopped at once.
+M.files[FOLDER .. "1.ogg"], M.files[FOLDER .. "1.mp3"], M.files[FOLDER .. "20.mp3"] = true, true, true
+M.files[FOLDER .. "21.ogg"], M.files[FOLDER .. "2.wav"] = true, true
+local stoppedBefore = #M.stopped
+libraryPage:OnRefresh()
+eq(Listed(own), "file:1.mp3 file:1.ogg file:20.mp3", "found: 1 to 20, .ogg or .mp3")
+eq(#M.stopped - stoppedBefore, 3, "each stopped at once, heard not at all")
+check(not own.help.shown and not own.empty.shown, "the list shows them")
+eq(own.scrollBox.rows[1].Name.textValue, "Own sound 1  |cff808080(1.mp3)|r", "named by number, its file after it")
+own.scrollBox.rows[2].Play:Click()
+eq(M.filesPlayed[#M.filesPlayed], FOLDER .. "1.ogg", "heard")
+RowOf(own, "file:20.mp3").Action:Click()
+check(ns.InLibrary("file:20.mp3") and RowOf(mine, "file:20.mp3") ~= nil and RowOf(own, "file:20.mp3") == nil,
+    "added to the library, it leaves this list")
+local libraryCategories = {}
+for _, entry in ipairs(mine.filter.menu) do
+    libraryCategories[entry.text] = true
+end
+check(libraryCategories["Your own sounds"], "a category of their own in the library")
+ns.PlaySound("file:20.mp3")
+eq(M.filesPlayed[#M.filesPlayed], FOLDER .. "20.mp3", "a moment plays it")
+ns.PlaySound("file:5.ogg")
+eq(M.sounds[#M.sounds], SOUNDKIT.RAID_WARNING, "one not there gives the raid warning")
+RowOf(mine, "file:20.mp3").Action:Click()
+check(not ns.InLibrary("file:20.mp3") and RowOf(own, "file:20.mp3") ~= nil, "taken out, it comes back to this list")
+RowOf(own, "file:1.ogg").Action:Click()
+RowOf(own, "file:1.mp3").Action:Click()
+RowOf(own, "file:20.mp3").Action:Click()
+check(not own.help.shown and own.empty.shown, "all in the library: No sounds, not how to add some")
+for _, key in ipairs({ "file:1.ogg", "file:1.mp3", "file:20.mp3" }) do
+    ns.RemoveFromLibrary(key)
+end
+ns.Options.Refresh()
+-- Saved: the library and the names.
+ns = NewSession({ saved = { version = 3, library = { "file:3.ogg", "file:99.ogg", "file:3.wav", "file:x.mp3" },
+    soundNames = { ["file:3.ogg"] = "Mine" } } })
+eq(table.concat(ns.db.library, " ") .. " " .. ns.SoundName("file:3.ogg"), "file:3.ogg Mine",
+    "your own files saved, 1 to 20, .ogg or .mp3, with their names")
+ns = NewSession({ saved = { version = 3, library = { "MAP_PING", "bogus", "MAP_PING", "alarm1", 7 },
+    sounds = { frost = { warn = "UI_TRANSMOG_APPLY" } },
+    soundNames = { MAP_PING = "  Ping!  ", bogus = "x", READY_CHECK = "   ", RAID_WARNING = 5 } } })
+eq(table.concat(ns.db.library, " "), "MAP_PING ALARM_CLOCK_WARNING_1 UI_TRANSMOG_APPLY",
+    "the saved library: the game's sounds once each, old keys turned into them, a sound chosen added")
+local savedNames = {}
+for key, name in pairs(ns.db.soundNames) do
+    savedNames[#savedNames + 1] = key .. "=" .. name
+end
+eq(table.concat(savedNames, " "), "MAP_PING=Ping!", "the names of your own: of the game's sounds, trimmed, not blank")
+Slash("reset")
+eq(table.concat(ns.db.library, " ") .. " " .. tostring(next(ns.db.soundNames)),
+    table.concat(ns.DEFAULT_LIBRARY, " ") .. " nil", "/htt reset gives back the first library, and no names")
+-- Your own files gone (the user, 2026-12-07): those in the library the game
+-- did not find are told on logging in, with Remove and Cancel; those kept
+-- are marked in red in the library.
+local function MissingSaved()
+    return { version = 3, sameSounds = false, library = { "MAP_PING", "file:1.ogg", "file:2.mp3", "file:3.ogg" },
+        soundNames = { ["file:2.mp3"] = "Bell" },
+        sounds = { flare = { warn = "file:1.ogg", expired = "MAP_PING" },
+            frost = { warn = "file:2.mp3", expired = "file:3.ogg" } } }
+end
+ns = NewSession({ saved = MissingSaved(), files = { "3.ogg" } })
+local missing = ns.Options.missing
+check(missing ~= nil and missing.shown, "told on logging in")
+eq(missing.Text.textValue, "These sounds of your own were not found: Own sound 1 (1.ogg), Bell (2.mp3). Remove them"
+    .. " from your library, and from the traps and the Flare that play them?", "which ones, by name and file")
+eq(missing.Remove.textValue .. ", " .. missing.Quiet.textValue .. ", " .. missing.Cancel.textValue,
+    "Remove, Don't show this again, Cancel",
+    "to remove them or not (Cancel, not Accept, as it asks), or hear no more of them (the user, 2026-12-07)")
+eq(missing.h, missing.Text:GetStringHeight() + 110, "as tall as its text needs")
+local missingList = M.subcategories[2].frame.lists[1]
+eq(RowOf(missingList, "file:1.ogg").Name.textValue, "Own sound 1  |cff808080(1.ogg)|r  |cffff4040not found|r",
+    "one not found marked in red, after its file")
+eq(RowOf(missingList, "file:3.ogg").Name.textValue, "Own sound 3  |cff808080(3.ogg)|r", "one found is not")
+missing.Cancel:Click()
+check(not missing.shown, "Cancel closes it")
+check(ns.InLibrary("file:1.ogg") and ns.InLibrary("file:2.mp3") and ns.db.sounds.flare.warn == "file:1.ogg",
+    "and keeps them, where they were chosen too")
+eq(RowOf(missingList, "file:2.mp3").Name.textValue, "Bell  |cff808080(2.mp3)|r  |cffff4040not found|r",
+    "still marked")
+ns = NewSession({ saved = ns.db, files = { "3.ogg" } })
+missing = ns.Options.missing
+check(missing ~= nil and missing.shown, "told again on the next login, while still missing")
+missing.Remove:Click()
+check(not missing.shown, "Remove closes it")
+eq(table.concat(ns.db.library, " "), "MAP_PING file:3.ogg", "and takes them out of the library")
+eq(table.concat({ ns.db.sounds.flare.warn, ns.db.sounds.frost.warn, ns.db.sounds.frost.expired,
+    ns.db.sounds.flare.expired }, " "), "none none file:3.ogg MAP_PING",
+    "and off the moments that played them, the others kept")
+check(RowOf(M.subcategories[2].frame.lists[1], "file:1.ogg") == nil, "the list shows it gone")
+ns = NewSession({ saved = ns.db, files = { "3.ogg" } })
+check(ns.Options.missing == nil, "then nothing to tell")
+ns = NewSession({ saved = MissingSaved(), files = { "1.ogg", "2.mp3", "3.ogg" } })
+check(ns.Options.missing == nil, "nothing told with every one found")
+ns = NewSession({ saved = MissingSaved(), cvars = { Sound_EnableAllSound = "0" } })
+check(ns.Options.missing == nil, "nor with the game's sound off, when files may play nothing")
+eq(RowOf(M.subcategories[2].frame.lists[1], "file:1.ogg").Name.textValue, "Own sound 1  |cff808080(1.ogg)|r",
+    "nor marked then")
+ns = NewSession({ saved = MissingSaved(), class = "MAGE" })
+check(ns.Options.missing == nil, "nor told on a character not a hunter")
+-- Don't show this again (the user, 2026-12-07): those are told no more, and
+-- stay marked; one missing later is told, alone.
+local MISSING_TEXT = "These sounds of your own were not found: %s. Remove them from your library, and from the"
+    .. " traps and the Flare that play them?"
+ns = NewSession({ saved = MissingSaved(), files = { "3.ogg" } })
+ns.Options.missing.Quiet:Click()
+check(not ns.Options.missing.shown, "Don't show this again closes it")
+check(ns.InLibrary("file:1.ogg") and ns.InLibrary("file:2.mp3") and ns.db.sounds.flare.warn == "file:1.ogg",
+    "and keeps them, where they were chosen too")
+ns = NewSession({ saved = ns.db, files = { "3.ogg" } })
+check(ns.Options.missing == nil, "not told again")
+eq(RowOf(M.subcategories[2].frame.lists[1], "file:1.ogg").Name.textValue,
+    "Own sound 1  |cff808080(1.ogg)|r  |cffff4040not found|r", "still marked in red")
+ns = NewSession({ saved = ns.db, cvars = { Sound_EnableAllSound = "0" } })
+ns = NewSession({ saved = ns.db })
+eq(ns.Options.missing.Text.textValue, MISSING_TEXT:format("Own sound 3 (3.ogg)"),
+    "one missing later told alone; the others not, a login with the game's sound off between")
+ns.Options.missing.Remove:Click()
+eq(table.concat(ns.db.library, " "), "MAP_PING file:1.ogg file:2.mp3", "Remove takes out only those told")
+ns = NewSession({ saved = ns.db, files = { "1.ogg" } })
+check(ns.Options.missing == nil and not ns.db.quietMissing["file:1.ogg"] and ns.db.quietMissing["file:2.mp3"],
+    "one found again is no longer kept quiet")
+ns = NewSession({ saved = ns.db })
+eq(ns.Options.missing.Text.textValue, MISSING_TEXT:format("Own sound 1 (1.ogg)"), "so told should it go missing again")
+ns.Options.missing.Remove:Click()
+ns = NewSession({ saved = ns.db })
+check(ns.Options.missing == nil and ns.db.quietMissing["file:2.mp3"] == true, "the one still quiet stays so")
+local quietSaved = { quietMissing = { ["file:1.ogg"] = true, ["file:2.mp3"] = "yes", ["file:x.ogg"] = true,
+    MAP_PING = true } }
+ns.Sanitize(quietSaved)
+eq(next(quietSaved.quietMissing) .. " " .. tostring(next(quietSaved.quietMissing, "file:1.ogg")), "file:1.ogg nil",
+    "saved, the files of your own kept quiet")
+Slash("reset")
+eq(next(ns.db.quietMissing), nil, "/htt reset forgets them")
+NoErrors("with the sound library")
 
 ---------------------------------------------------------------------------
 -- Release files.
